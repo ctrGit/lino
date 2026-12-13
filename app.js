@@ -1,0 +1,578 @@
+"use strict";
+/* Mi armario · app instalable. Todo se guarda en este dispositivo (IndexedDB). */
+
+const CATS = ["Camisas", "Camisetas y tops", "Jerseys y punto", "Pantalones y faldas", "Vestidos y monos", "Abrigos y chaquetas", "Calzado", "Accesorios"];
+const SEAS = ["Todo el año", "Verano", "Invierno", "Entretiempo"];
+const OCC = ["Diario", "Trabajo", "Deporte", "Evento / fiesta", "Casa"];
+const COLORS = { "Negro": "#1d1a18", "Blanco": "#fbfaf7", "Gris": "#9a9590", "Beige": "#d6c3a3", "Marrón": "#7a5230", "Azul marino": "#1f2a52", "Azul": "#3f6fb0", "Verde": "#4f6f52", "Rojo": "#b0322b", "Rosa": "#e3a2b3", "Amarillo": "#e8c14a", "Naranja": "#d9792b", "Morado": "#6f4a94", "Estampado": "linear-gradient(45deg,#c0392b,#e8c14a,#3f6fb0)" };
+const MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const DIA = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const DIA3 = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+const ITEM_PX = 720, LOOK_PX = 720, PHOTO_BG = "#f4efe8";
+const BACKUP_DAYS = 14;
+const HANGER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6a2 2 0 1 1 2 2v1.5L3.5 15.6a1 1 0 0 0 .6 1.9h15.8a1 1 0 0 0 .6-1.9L12 9.5"/></svg>';
+const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+const FILTER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>';
+
+/* ---------------- utilidades ---------------- */
+const $ = (s) => document.querySelector(s);
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function btn(cls, text, fn) { const b = el("button", cls, text); b.type = "button"; if (fn) b.onclick = fn; return b; }
+const key = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const parseKey = (k) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const todayKey = () => key(new Date());
+const longDate = (k) => { const d = parseKey(k); return d.getDate() + " de " + MES[d.getMonth()]; };
+const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const asArr = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string" && x) : (typeof v === "string" && v ? [v] : []);
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600); }
+
+/* ---------------- almacenamiento (IndexedDB) ----------------
+   Todo el acceso a datos pasa por "store", para poder conectar
+   una nube propia más adelante sin rehacer la app. */
+const store = {
+  db: null,
+  open() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open("armario", 1);
+      r.onupgradeneeded = () => {
+        const db = r.result;
+        db.createObjectStore("items", { keyPath: "id" });
+        db.createObjectStore("days", { keyPath: "date" });
+        db.createObjectStore("looks", { keyPath: "id" });
+        db.createObjectStore("photos", { keyPath: "id" });
+        db.createObjectStore("meta", { keyPath: "k" });
+      };
+      r.onsuccess = () => { this.db = r.result; res(); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  tx(names, mode, fn) {
+    return new Promise((res, rej) => {
+      const t = this.db.transaction(names, mode); let out;
+      t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+      out = fn(t);
+    });
+  },
+  all(name) { return new Promise((res, rej) => { const r = this.db.transaction(name).objectStore(name).getAll(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
+  put(name, v) { return this.tx([name, "meta"], "readwrite", (t) => { t.objectStore(name).put(v); t.objectStore("meta").put({ k: "lastChange", v: Date.now() }); }); },
+  del(name, id) { return this.tx([name, "meta"], "readwrite", (t) => { t.objectStore(name).delete(id); t.objectStore("meta").put({ k: "lastChange", v: Date.now() }); }); },
+  async meta(k) { const all = await this.all("meta"); const m = all.find((x) => x.k === k); return m ? m.v : null; },
+  setMeta(k, v) { return this.tx(["meta"], "readwrite", (t) => { t.objectStore("meta").put({ k, v }); }); },
+};
+
+/* ---------------- estado ---------------- */
+let items = [], days = {}, looks = [], photoURL = {}, meta = {};
+const ui = { tab: "hoy", cal: "semana", month: new Date(), cat: "Todas", fSeas: [], fOcc: [], fCol: [], arch: false, sheet: null };
+
+async function loadAll() {
+  const [its, ds, lks, phs, ms] = await Promise.all(["items", "days", "looks", "photos", "meta"].map((n) => store.all(n)));
+  items = its.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  days = {}; ds.forEach((d) => { if (d.ids && d.ids.length) days[d.date] = d.ids; });
+  looks = lks;
+  Object.values(photoURL).forEach((u) => URL.revokeObjectURL(u)); photoURL = {};
+  phs.forEach((p) => { if (p.blob) photoURL[p.id] = URL.createObjectURL(p.blob); });
+  meta = {}; ms.forEach((m) => (meta[m.k] = m.v));
+}
+async function setPhoto(id, blob) {
+  await store.put("photos", { id, blob });
+  if (photoURL[id]) URL.revokeObjectURL(photoURL[id]);
+  photoURL[id] = URL.createObjectURL(blob);
+}
+async function removePhoto(id) { if (!id) return; await store.del("photos", id); if (photoURL[id]) URL.revokeObjectURL(photoURL[id]); delete photoURL[id]; }
+const touch = () => { meta.lastChange = Date.now(); };
+
+async function saveItem(it) { it.updatedAt = Date.now(); const i = items.findIndex((o) => o.id === it.id); if (i >= 0) items[i] = it; else items.unshift(it); await store.put("items", it); touch(); }
+async function deleteItem(id) {
+  const it = items.find((o) => o.id === id); items = items.filter((o) => o.id !== id);
+  await store.del("items", id);
+  for (const k of Object.keys(days)) if (days[k].includes(id)) await saveDay(k, days[k].filter((x) => x !== id));
+  if (it && it.photo) await removePhoto(it.photo);
+  touch();
+}
+async function saveDay(k, ids) { if (ids.length) days[k] = ids; else delete days[k]; await store.put("days", { date: k, ids, updatedAt: Date.now() }); touch(); }
+async function saveLook(l) { l.updatedAt = Date.now(); const i = looks.findIndex((o) => o.id === l.id); if (i >= 0) looks[i] = l; else looks.push(l); await store.put("looks", l); touch(); }
+async function deleteLook(id) {
+  const l = looks.find((o) => o.id === id); looks = looks.filter((o) => o.id !== id); await store.del("looks", id);
+  if (l && l.photo && !looks.some((o) => o.photo === l.photo)) await removePhoto(l.photo);
+  touch();
+}
+
+/* ---------------- fotos ----------------
+   Se reducen y se guardan como JPEG. Antes de convertir se pinta un fondo
+   claro: así las prendas recortadas (fondo transparente) no salen en negro. */
+function processPhoto(file, max) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+      const cv = document.createElement("canvas"); cv.width = Math.round(im.naturalWidth * s); cv.height = Math.round(im.naturalHeight * s);
+      const cx = cv.getContext("2d"); cx.fillStyle = PHOTO_BG; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(im, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      cv.toBlob((b) => (b ? res(b) : rej(new Error("foto"))), "image/jpeg", 0.82);
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error("foto")); };
+    im.src = url;
+  });
+}
+function pickPhoto() {
+  return new Promise((res) => {
+    const f = $("#filePhoto"); f.value = "";
+    f.onchange = () => res(f.files[0] || null);
+    f.click();
+  });
+}
+function photoBox(id, cls, colorName) {
+  const d = el("div", "ph" + (cls ? " " + cls : ""));
+  if (id && photoURL[id]) d.style.backgroundImage = "url(" + photoURL[id] + ")";
+  else { d.innerHTML = HANGER; if (colorName && COLORS[colorName] && !COLORS[colorName].startsWith("linear")) { d.style.background = COLORS[colorName]; d.style.color = isDark(COLORS[colorName]) ? "#fff" : "var(--ink)"; } }
+  return d;
+}
+function isDark(hex) { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; return r * 0.299 + g * 0.587 + b * 0.114 < 140; }
+
+/* ---------------- render general ---------------- */
+function render() {
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === ui.tab));
+  const m = $("#main"); m.replaceChildren();
+  ({ hoy: renderHoy, armario: renderArmario, semana: renderSemana, looks: renderLooks })[ui.tab](m);
+}
+function go(tab) { ui.tab = tab; closeSheet(); render(); window.scrollTo(0, 0); }
+
+function itemsOf(k) { return (days[k] || []).map((id) => items.find((i) => i.id === id)).filter(Boolean); }
+function looksOf(k) { return looks.filter((l) => l.date === k); }
+
+function header(title, sub, right) {
+  const h = el("div", "head"); const l = el("div");
+  if (sub && sub.eyebrow) l.append(el("div", "eyebrow", sub.eyebrow));
+  l.append(el("h1", "", title));
+  if (sub && sub.text) l.append(el("div", "small mute", sub.text));
+  h.append(l); if (right) h.append(right); return h;
+}
+function gearBtn() { const b = btn("icon-btn", null, openAjustes); b.innerHTML = GEAR; b.setAttribute("aria-label", "Ajustes"); return b; }
+
+function standalone() { return window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches; }
+function backupDue() {
+  if (!items.length && !looks.length) return null;
+  const last = meta.lastBackup || 0, change = meta.lastChange || 0;
+  if (!last) return items.length >= 5 ? "Aún no has guardado ninguna copia de seguridad." : null;
+  const daysAgo = Math.floor((Date.now() - last) / 864e5);
+  if (change > last && daysAgo >= BACKUP_DAYS) return "Hace " + daysAgo + " días de tu última copia de seguridad.";
+  return null;
+}
+
+/* ---------------- HOY ---------------- */
+function renderHoy(m) {
+  const now = new Date(), tk = key(now), tomorrow = key(addDays(now, 1));
+  m.append(header("Hoy", { eyebrow: DIA[now.getDay()] + ", " + now.getDate() + " de " + MES[now.getMonth()] }, gearBtn()));
+
+  if (!standalone()) {
+    const b = el("div", "banner"); const t = el("div");
+    t.append(el("b", "", "Instálala antes de empezar. "), document.createTextNode("En Safari, toca Compartir y luego «Añadir a pantalla de inicio». Lo que guardes aquí en Safari no pasa a la app instalada."));
+    b.append(t); m.append(b);
+  }
+  const due = backupDue();
+  if (due) { const b = el("div", "banner"); b.append(el("div", "", due), btn("btn pri", "Hacer copia", openAjustes)); m.append(b); }
+
+  const c = el("div", "card"), mine = itemsOf(tk), lk = looksOf(tk);
+  const top = el("div", "spread"); top.append(el("h2", "", "Tu outfit de hoy"), el("span", "small mute", mine.length ? mine.length + (mine.length > 1 ? " prendas" : " prenda") : "")); c.append(top);
+  if (mine.length || lk.length) {
+    const g = el("div", "grid3");
+    lk.slice(0, 1).forEach((l) => { const b = btn("item"); b.append(photoBox(l.photo), el("small", "", "Tu look")); b.onclick = () => openLook(l); g.append(b); });
+    mine.forEach((it) => { const b = btn("item"); b.append(photoBox(it.photo, "", it.color), el("small", "", it.name || it.cat)); b.onclick = () => openItem(it); g.append(b); });
+    c.append(g);
+    const r = el("div", "row"); r.append(btn("btn wide", "Cambiar", () => openDay(tk)), btn("btn wide", lk.length ? "Ver look" : "Foto del look", () => lk.length ? openLook(lk[0]) : openLook(null, tk))); c.append(r);
+  } else {
+    c.append(el("div", "mute", "Aún no has elegido qué ponerte hoy."));
+    const r = el("div", "row"); r.append(btn("btn pri wide", "Elegir outfit", () => openDay(tk)), btn("btn wide", "Foto del look", () => openLook(null, tk))); c.append(r);
+  }
+  m.append(c);
+
+  const t = el("div", "col"), td = addDays(now, 1);
+  const th = el("div", "spread"); th.append(el("h2", "", "Mañana, " + DIA[td.getDay()] + " " + td.getDate())); t.append(th);
+  const row = el("div", "row"); row.style.flexWrap = "wrap";
+  itemsOf(tomorrow).forEach((it) => { const p = photoBox(it.photo, "mini", it.color); row.append(p); });
+  const add = btn("addtile", "+", () => openDay(tomorrow)); add.setAttribute("aria-label", "Planificar mañana"); row.append(add);
+  if (!itemsOf(tomorrow).length) row.append(el("span", "small mute", "Planifícalo esta noche y mañana solo tendrás que vestirte."));
+  t.append(row); m.append(t);
+
+  const w = el("div", "col"); w.append(el("h2", "", "Esta semana"));
+  const g = el("div", "week7");
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(now, i), k = key(d), has = !!(itemsOf(k).length || looksOf(k).length);
+    const b = btn("wd" + (i === 0 ? " today" : "") + (has ? " has" : ""));
+    b.append(el("span", "", i === 0 ? "Hoy" : DIA3[d.getDay()]), el("b", "", d.getDate()), el("i"));
+    b.onclick = () => openDay(k); g.append(b);
+  }
+  w.append(g); m.append(w);
+}
+
+/* ---------------- ARMARIO ---------------- */
+function filtered() {
+  return items.filter((i) => !!i.arch === ui.arch && (ui.cat === "Todas" || i.cat === ui.cat)
+    && (!ui.fSeas.length || i.seasons.includes("Todo el año") || i.seasons.some((s) => ui.fSeas.includes(s)))
+    && (!ui.fOcc.length || i.occs.some((o) => ui.fOcc.includes(o)))
+    && (!ui.fCol.length || ui.fCol.includes(i.color)));
+}
+function itemCard(it, onclick) {
+  const b = btn("item" + (it.arch ? " arch" : "")); b.append(photoBox(it.photo, "", it.color));
+  const t = el("div"); t.append(el("b", "", it.name || it.cat));
+  const meta2 = it.seasons.concat(it.occs).join(" · "); if (meta2) t.append(el("small", "", meta2));
+  b.append(t); b.onclick = onclick; return b;
+}
+function renderArmario(m) {
+  const n = ui.fSeas.length + ui.fOcc.length + ui.fCol.length;
+  const fb = btn("btn", null, openFiltros); fb.innerHTML = FILTER; fb.append(document.createTextNode(n ? "Filtros · " + n : "Filtros"));
+  const active = items.filter((i) => !i.arch).length;
+  m.append(header("Armario", { text: ui.arch ? "Prendas archivadas" : active + (active === 1 ? " prenda" : " prendas") }, fb));
+  const ch = el("div", "chips scroll");
+  ["Todas"].concat(CATS).forEach((c) => ch.append(btn("chip" + (ui.cat === c ? " on" : ""), c, () => { ui.cat = c; render(); })));
+  m.append(ch);
+  if (n) {
+    const r = el("div", "chips"); ui.fSeas.concat(ui.fOcc, ui.fCol).forEach((t) => r.append(el("span", "tag", t)));
+    r.append(btn("btn link small", "Quitar filtros", () => { ui.fSeas = []; ui.fOcc = []; ui.fCol = []; render(); })); m.append(r);
+  }
+  const list = filtered();
+  if (!items.length) {
+    const e = el("div", "empty"); e.append(el("div", "", "Tu armario está vacío."), el("br"), btn("btn pri", "Añadir tu primera prenda", () => openItem(null))); m.append(e);
+  } else if (!list.length) m.append(el("div", "empty", ui.arch ? "No tienes prendas archivadas con estos filtros." : "No hay prendas con estos filtros."));
+  else { const g = el("div", "grid"); list.forEach((it) => g.append(itemCard(it, () => openItem(it)))); m.append(g); }
+  if (items.some((i) => i.arch) || ui.arch) { const a = btn("btn text mute", ui.arch ? "Volver al armario activo" : "Ver prendas archivadas", () => { ui.arch = !ui.arch; render(); }); a.style.alignSelf = "center"; a.style.textDecoration = "underline"; m.append(a); }
+}
+
+/* ---------------- SEMANA / MES ---------------- */
+function renderSemana(m) {
+  const seg = el("div", "seg");
+  seg.append(btn(ui.cal === "semana" ? "on" : "", "Semana", () => { ui.cal = "semana"; render(); }), btn(ui.cal === "mes" ? "on" : "", "Mes", () => { ui.cal = "mes"; render(); }));
+  const now = new Date();
+  if (ui.cal === "semana") {
+    m.append(header("Semana", { text: "Planifica los próximos 7 días" }, seg));
+    const c = el("div", "col");
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(now, i), k = key(d), its = itemsOf(k), lk = looksOf(k);
+      const r = btn("dayrow" + (i === 0 ? " today" : ""));
+      const w = el("div", "when"); w.append(el("span", "", i === 0 ? "Hoy" : DIA3[d.getDay()]), el("b", "", d.getDate()));
+      const what = el("div", "what");
+      lk.slice(0, 1).forEach((l) => what.append(photoBox(l.photo, "tiny")));
+      its.slice(0, 5).forEach((it) => what.append(photoBox(it.photo, "tiny", it.color)));
+      if (!its.length && !lk.length) what.append(el("span", "small mute", "Sin planificar"));
+      r.append(w, what, el("span", "act", its.length || lk.length ? "Editar" : "Planificar"));
+      r.onclick = () => openDay(k); c.append(r);
+    }
+    m.append(c);
+  } else {
+    const y = ui.month.getFullYear(), mo = ui.month.getMonth();
+    m.append(header("Mes", { text: MES[mo] + " " + y }, seg));
+    const nav = el("div", "spread");
+    nav.append(btn("btn", "‹ Anterior", () => { ui.month = new Date(y, mo - 1, 1); render(); }), btn("btn", "Siguiente ›", () => { ui.month = new Date(y, mo + 1, 1); render(); }));
+    m.append(nav);
+    const g = el("div", "week7"); ["L", "M", "X", "J", "V", "S", "D"].forEach((d) => { const h = el("div", "small mute", d); h.style.textAlign = "center"; g.append(h); });
+    const first = (new Date(y, mo, 1).getDay() + 6) % 7, n = new Date(y, mo + 1, 0).getDate(), tk = todayKey();
+    for (let i = 0; i < first; i++) g.append(el("div", "wd off"));
+    for (let d = 1; d <= n; d++) {
+      const k = key(new Date(y, mo, d)), has = !!(itemsOf(k).length || looksOf(k).length);
+      const b = btn("wd" + (k === tk ? " today" : "") + (has ? " has" : "") + (k < tk ? " past" : ""));
+      b.style.minHeight = "52px"; b.append(el("b", "", d), el("i")); b.onclick = () => openDay(k); g.append(b);
+    }
+    m.append(g, el("div", "small mute", "El punto indica que ese día tiene outfit o look. Toca un día para verlo."));
+  }
+}
+
+/* ---------------- LOOKS ---------------- */
+function renderLooks(m) {
+  m.append(header("Looks", { text: "Tus fotos con el outfit puesto" }, btn("btn pri", "Subir look", () => openLook(null, todayKey()))));
+  if (!looks.length) { m.append(el("div", "empty", "Aún no has subido looks. Hazte una foto con el outfit puesto y asígnala a un día.")); return; }
+  const g = el("div", "grid");
+  [...looks].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)).forEach((l) => {
+    const b = btn("item"); b.append(photoBox(l.photo)); const t = el("div"); t.append(el("b", "", longDate(l.date))); if (l.note) t.append(el("small", "", l.note)); b.append(t);
+    b.onclick = () => openLook(l); g.append(b);
+  });
+  m.append(g);
+}
+
+/* ---------------- hojas (sheets) ---------------- */
+function openSheet(build) { ui.sheet = build; const s = $("#sheet"); s.replaceChildren(el("div", "grab")); build(s); $("#overlay").classList.add("open"); s.scrollTop = 0; document.body.style.overflow = "hidden"; }
+function refreshSheet() { if (!ui.sheet) return; const s = $("#sheet"), top = s.scrollTop; s.replaceChildren(el("div", "grab")); ui.sheet(s); s.scrollTop = top; }
+function closeSheet() { ui.sheet = null; $("#overlay").classList.remove("open"); document.body.style.overflow = ""; }
+$("#overlay").addEventListener("click", (e) => { if (e.target.id === "overlay") closeSheet(); });
+function sheetHead(s, title, left, right) { const h = el("div", "sheethead"); h.append(left || el("span"), el("h2", "", title), right || el("span")); s.append(h); }
+function multiChips(list, sel, onToggle, dots) {
+  const c = el("div", "chips");
+  list.forEach((v) => { const b = btn("chip" + (sel.includes(v) ? " on" : ""), null, () => onToggle(v)); if (dots) { const d = el("span", "dot"); d.style.background = COLORS[v]; b.append(d); } b.append(document.createTextNode(v)); c.append(b); });
+  return c;
+}
+const tog = (arr, v) => (arr.includes(v) ? arr.filter((x) => x !== v) : arr.concat(v));
+
+/* --- ficha de prenda --- */
+function openItem(it) {
+  const d = it ? { ...it, seasons: [...it.seasons], occs: [...it.occs] } : { id: null, name: "", cat: ui.cat !== "Todas" ? ui.cat : CATS[0], color: "", seasons: [], occs: [], desc: "", link: "", arch: false, photo: null };
+  let newBlob = null, newURL = null, confirm = false, busy = false;
+  const save = async () => {
+    if (busy) return;
+    if (!newBlob && !d.photo && !d.name.trim()) { toast("Añade una foto o un nombre."); return; }
+    busy = true;
+    try {
+      const out = { id: d.id || uid("i"), name: d.name.trim(), cat: d.cat, color: d.color, seasons: d.seasons, occs: d.occs, desc: d.desc.trim(), link: d.link.trim(), arch: !!d.arch, photo: d.photo, createdAt: d.createdAt || Date.now() };
+      if (newBlob) { const old = out.photo; out.photo = uid("p"); await setPhoto(out.photo, newBlob); if (old) await removePhoto(old); }
+      await saveItem(out); closeSheet(); render(); toast(it ? "Prenda guardada" : "Prenda añadida");
+    } catch (e) { toast("No se pudo guardar. Comprueba el espacio del iPhone."); }
+    busy = false;
+  };
+  openSheet((s) => {
+    sheetHead(s, it ? "Editar prenda" : "Nueva prenda", btn("btn text mute", "Cancelar", closeSheet), btn("btn link", "Guardar", save));
+    const pe = el("div", "photo-edit");
+    const ph = newURL ? (() => { const x = el("div", "ph"); x.style.backgroundImage = "url(" + newURL + ")"; return x; })() : photoBox(d.photo, "", d.color);
+    const side = el("div", "col"); side.style.flex = "1";
+    side.append(btn("btn", d.photo || newBlob ? "Cambiar foto" : "Elegir foto", async () => {
+      const f = await pickPhoto(); if (!f) return;
+      try { newBlob = await processPhoto(f, ITEM_PX); if (newURL) URL.revokeObjectURL(newURL); newURL = URL.createObjectURL(newBlob); refreshSheet(); } catch (e) { toast("No se pudo leer esa foto."); }
+    }), el("div", "small mute", "Haz la foto o elígela de tu galería. Las prendas recortadas se guardan sobre fondo claro."));
+    pe.append(ph, side); s.append(pe);
+    const name = el("input"); name.value = d.name; name.placeholder = "Camisa de lino blanca"; name.oninput = () => (d.name = name.value);
+    const ln = el("label", "f", "Nombre"); ln.append(name); s.append(ln);
+    const two = el("div", "two");
+    const cat = el("select"); CATS.forEach((c) => { const o = el("option", "", c); o.value = c; cat.append(o); }); cat.value = d.cat; cat.onchange = () => (d.cat = cat.value);
+    const col = el("select"); const o0 = el("option", "", "Sin indicar"); o0.value = ""; col.append(o0); Object.keys(COLORS).forEach((c) => { const o = el("option", "", c); o.value = c; col.append(o); }); col.value = d.color || ""; col.onchange = () => (d.color = col.value);
+    const lc = el("label", "f", "Categoría"); lc.append(cat); const lco = el("label", "f", "Color"); lco.append(col); two.append(lc, lco); s.append(two);
+    const sc = el("div", "col"); sc.style.gap = "6px"; sc.append(el("span", "small mute", "Temporada (puedes marcar varias)"), multiChips(SEAS, d.seasons, (v) => { d.seasons = tog(d.seasons, v); refreshSheet(); })); s.append(sc);
+    const oc = el("div", "col"); oc.style.gap = "6px"; oc.append(el("span", "small mute", "Ocasión (puedes marcar varias)"), multiChips(OCC, d.occs, (v) => { d.occs = tog(d.occs, v); refreshSheet(); })); s.append(oc);
+    const ds = el("textarea"); ds.value = d.desc; ds.placeholder = "Tejido, marca, talla, cómo te queda…"; ds.oninput = () => (d.desc = ds.value);
+    const ld = el("label", "f", "Descripción"); ld.append(ds); s.append(ld);
+    const lk = el("input"); lk.type = "url"; lk.value = d.link; lk.placeholder = "https://…"; lk.oninput = () => (d.link = lk.value);
+    const ll = el("label", "f", "Enlace de la tienda (opcional)"); ll.append(lk); s.append(ll);
+    if (/^https?:\/\//.test(d.link)) { const a = el("a", "small", "Ver en tienda"); a.href = d.link; a.target = "_blank"; a.rel = "noopener"; s.append(a); }
+    s.append(btn("btn pri big wide", "Guardar", save));
+    if (it) {
+      const z = el("div", "col"); z.style.borderTop = "1px solid var(--line)"; z.style.paddingTop = "14px";
+      z.append(btn("btn wide", it.arch ? "Desarchivar" : "Archivar prenda", async () => { it.arch = !it.arch; await saveItem({ ...it }); closeSheet(); render(); toast(it.arch ? "Prenda archivada" : "Prenda recuperada"); }));
+      if (!it.arch) z.append(el("span", "small mute", "Las prendas archivadas salen en gris y no aparecen al elegir outfit."));
+      if (!confirm) z.append(btn("btn del", "Eliminar prenda", () => { confirm = true; refreshSheet(); }));
+      else {
+        const c = el("div", "confirm"); c.append(el("span", "", "¿Eliminar esta prenda? También se quitará de los días del calendario."));
+        const r = el("div", "row"); r.append(btn("btn wide", "No", () => { confirm = false; refreshSheet(); }), btn("btn danger wide", "Sí, eliminar", async () => { await deleteItem(it.id); closeSheet(); render(); toast("Prenda eliminada"); }));
+        c.append(r); z.append(c);
+      }
+      s.append(z);
+    }
+  });
+}
+
+/* --- filtros --- */
+function openFiltros() {
+  openSheet((s) => {
+    sheetHead(s, "Filtrar armario", el("span"), btn("btn link", "Listo", () => { closeSheet(); render(); }));
+    const a = el("div", "col"); a.style.gap = "6px"; a.append(el("span", "small mute", "Temporada"), multiChips(SEAS, ui.fSeas, (v) => { ui.fSeas = tog(ui.fSeas, v); refreshSheet(); render(); }));
+    const b = el("div", "col"); b.style.gap = "6px"; b.append(el("span", "small mute", "Ocasión"), multiChips(OCC, ui.fOcc, (v) => { ui.fOcc = tog(ui.fOcc, v); refreshSheet(); render(); }));
+    const c = el("div", "col"); c.style.gap = "6px"; c.append(el("span", "small mute", "Color"), multiChips(Object.keys(COLORS), ui.fCol, (v) => { ui.fCol = tog(ui.fCol, v); refreshSheet(); render(); }, true));
+    s.append(a, b, c, el("div", "small mute", "Las prendas de «Todo el año» aparecen con cualquier temporada."));
+    const n = filtered().length;
+    s.append(btn("btn pri big wide", "Ver " + n + (n === 1 ? " prenda" : " prendas"), () => { closeSheet(); render(); }));
+  });
+}
+
+/* --- añadir --- */
+function openAdd() {
+  openSheet((s) => {
+    sheetHead(s, "Añadir", el("span"), btn("btn text mute", "Cerrar", closeSheet));
+    const ch = (t, sub, fn) => { const b = btn("choice", null, fn); b.append(el("b", "", t), el("span", "", sub)); return b; };
+    s.append(ch("Prenda nueva", "Haz una foto o elígela de tu galería", () => openItem(null)),
+      ch("Look de hoy", "Una foto tuya con el outfit puesto", () => openLook(null, todayKey())),
+      ch("Planificar un día", "Elige prendas para mañana o la semana", () => { ui.cal = "semana"; go("semana"); }));
+  });
+}
+
+/* --- día del calendario --- */
+function openDay(k) {
+  let mode = "view", dcat = "Todas", sel = new Set((days[k] || []).filter((id) => items.some((i) => i.id === id)));
+  const d = parseKey(k), title = (k === todayKey() ? "Hoy, " : "") + DIA[d.getDay()] + " " + d.getDate() + " de " + MES[d.getMonth()];
+  const persist = async () => { await saveDay(k, [...sel]); render(); };
+  openSheet((s) => {
+    if (mode === "view") {
+      sheetHead(s, title, el("span"), btn("btn link", "Cerrar", closeSheet));
+      const lk = looksOf(k);
+      lk.forEach((l) => { const r = el("div", "row"); r.append(photoBox(l.photo, "mini"), btn("btn", "Ver look", () => openLook(l))); s.append(r); });
+      const mine = items.filter((i) => sel.has(i.id));
+      if (mine.length) {
+        const g = el("div", "grid3");
+        mine.forEach((it) => { const w = el("div", "item"); w.append(photoBox(it.photo, "", it.color), el("small", "", it.name || it.cat), btn("btn text small mute", "Quitar", async () => { sel.delete(it.id); await persist(); refreshSheet(); })); g.append(w); });
+        s.append(g);
+      } else if (!lk.length) s.append(el("div", "mute", "Este día está vacío. ¿Qué te pones?"));
+      const r = el("div", "row"); r.append(btn("btn pri wide", "+ Prendas", () => { mode = "pick"; refreshSheet(); }), btn("btn wide", "+ Look guardado", () => { mode = "looks"; refreshSheet(); })); s.append(r);
+      s.append(btn("btn wide", "Subir foto del look de este día", () => openLook(null, k)));
+      if (mine.length) s.append(btn("btn del", "Quitar todas las prendas", async () => { sel.clear(); await persist(); refreshSheet(); }));
+    } else if (mode === "pick") {
+      sheetHead(s, "Elige prendas", el("span"), btn("btn link", "Hecho", async () => { await persist(); mode = "view"; refreshSheet(); }));
+      s.append(el("div", "small mute", sel.size ? sel.size + (sel.size > 1 ? " prendas seleccionadas" : " prenda seleccionada") : "Toca las prendas que te pones este día."));
+      const ch = el("div", "chips scroll"); ["Todas"].concat(CATS).forEach((c) => ch.append(btn("chip" + (dcat === c ? " on" : ""), c, () => { dcat = c; refreshSheet(); }))); s.append(ch);
+      const list = items.filter((i) => (!i.arch || sel.has(i.id)) && (dcat === "Todas" || i.cat === dcat));
+      if (!list.length) s.append(el("div", "empty", items.length ? "No hay prendas en esta categoría." : "Primero añade prendas a tu armario."));
+      else {
+        const g = el("div", "grid3");
+        list.forEach((it) => { const b = btn("item" + (sel.has(it.id) ? " sel" : "")); b.append(photoBox(it.photo, "", it.color), el("small", "", it.name || it.cat)); if (sel.has(it.id)) b.append(el("span", "check", "✓")); b.onclick = () => { sel.has(it.id) ? sel.delete(it.id) : sel.add(it.id); refreshSheet(); }; g.append(b); });
+        s.append(g);
+      }
+      s.append(btn("btn pri big wide", "Hecho", async () => { await persist(); mode = "view"; refreshSheet(); }));
+    } else {
+      sheetHead(s, "Elige un look", btn("btn text mute", "Atrás", () => { mode = "view"; refreshSheet(); }), el("span"));
+      const ls = [...looks].sort((a, b) => (a.date < b.date ? 1 : -1));
+      if (!ls.length) s.append(el("div", "empty", "Aún no tienes looks guardados."));
+      else {
+        s.append(el("div", "small mute", "Toca un look para repetirlo este día. Se copian también sus prendas si el día está vacío."));
+        const g = el("div", "grid3");
+        ls.forEach((l) => { const b = btn("item"); b.append(photoBox(l.photo), el("small", "", longDate(l.date))); b.onclick = async () => {
+          if (l.date !== k) { await saveLook({ id: uid("l"), date: k, note: l.note || "", photo: l.photo, createdAt: Date.now() }); if (!sel.size && days[l.date]) { days[l.date].forEach((id) => sel.add(id)); await persist(); } }
+          mode = "view"; render(); refreshSheet(); toast("Look añadido a este día");
+        }; g.append(b); });
+        s.append(g);
+      }
+    }
+  });
+}
+
+/* --- look --- */
+function openLook(l, date) {
+  const d = l ? { ...l } : { id: null, date: date || todayKey(), note: "", photo: null };
+  let newBlob = null, newURL = null, confirm = false, busy = false;
+  const save = async () => {
+    if (busy) return;
+    if (!newBlob && !d.photo) { toast("Sube primero una foto."); return; }
+    if (!d.date) { toast("Elige un día."); return; }
+    busy = true;
+    try {
+      const out = { id: d.id || uid("l"), date: d.date, note: (d.note || "").trim(), photo: d.photo, createdAt: d.createdAt || Date.now() };
+      if (newBlob) { const old = out.photo; out.photo = uid("p"); await setPhoto(out.photo, newBlob); if (old && !looks.some((o) => o.id !== out.id && o.photo === old)) await removePhoto(old); }
+      await saveLook(out); closeSheet(); render(); toast("Look guardado");
+    } catch (e) { toast("No se pudo guardar. Comprueba el espacio del iPhone."); }
+    busy = false;
+  };
+  openSheet((s) => {
+    sheetHead(s, l ? "Look del " + longDate(d.date) : "Nuevo look", btn("btn text mute", "Cancelar", closeSheet), btn("btn link", "Guardar", save));
+    const pe = el("div", "photo-edit");
+    const ph = newURL ? (() => { const x = el("div", "ph"); x.style.backgroundImage = "url(" + newURL + ")"; return x; })() : photoBox(d.photo);
+    const side = el("div", "col"); side.style.flex = "1";
+    side.append(btn("btn", d.photo || newBlob ? "Cambiar foto" : "Elegir foto", async () => {
+      const f = await pickPhoto(); if (!f) return;
+      try { newBlob = await processPhoto(f, LOOK_PX); if (newURL) URL.revokeObjectURL(newURL); newURL = URL.createObjectURL(newBlob); refreshSheet(); } catch (e) { toast("No se pudo leer esa foto."); }
+    }));
+    pe.append(ph, side); s.append(pe);
+    const dt = el("input"); dt.type = "date"; dt.value = d.date; dt.onchange = () => (d.date = dt.value);
+    const ldt = el("label", "f", "Día"); ldt.append(dt); s.append(ldt);
+    const nt = el("textarea"); nt.value = d.note || ""; nt.placeholder = "Ocasión, cómo te sentiste, qué cambiarías…"; nt.oninput = () => (d.note = nt.value);
+    const lnt = el("label", "f", "Nota (opcional)"); lnt.append(nt); s.append(lnt);
+    const its = itemsOf(d.date);
+    if (its.length) { const r = el("div", "row"); r.style.flexWrap = "wrap"; its.forEach((it) => r.append(photoBox(it.photo, "tiny", it.color))); s.append(el("span", "small mute", "Prendas de ese día"), r); }
+    s.append(btn("btn pri big wide", "Guardar", save));
+    if (l) {
+      if (!confirm) s.append(btn("btn del", "Eliminar look", () => { confirm = true; refreshSheet(); }));
+      else { const c = el("div", "confirm"); c.append(el("span", "", "¿Eliminar este look?")); const r = el("div", "row"); r.append(btn("btn wide", "No", () => { confirm = false; refreshSheet(); }), btn("btn danger wide", "Sí, eliminar", async () => { await deleteLook(l.id); closeSheet(); render(); toast("Look eliminado"); })); c.append(r); s.append(c); }
+    }
+  });
+}
+
+/* ---------------- copia de seguridad ---------------- */
+const blobToDataURL = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+async function buildBackup() {
+  const photos = await store.all("photos"), map = {};
+  for (const p of photos) map[p.id] = await blobToDataURL(p.blob);
+  const data = {
+    v: 3, app: "mi-armario", exportedAt: new Date().toISOString(),
+    items: items.map((i) => ({ ...i, img: i.photo ? map[i.photo] || "" : "" })),
+    days, looks: looks.map((l) => ({ ...l, img: l.photo ? map[l.photo] || "" : "" })),
+  };
+  const name = "mi-armario-" + todayKey() + ".json";
+  return new File([JSON.stringify(data)], name, { type: "application/json" });
+}
+let preparedBackup = null;
+async function shareBackup() {
+  const f = preparedBackup; if (!f) return;
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: f.name });
+    else { const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+    meta.lastBackup = Date.now(); await store.setMeta("lastBackup", meta.lastBackup);
+    preparedBackup = null; toast("Copia guardada"); refreshSheet(); render();
+  } catch (e) { if (e && e.name === "AbortError") toast("No se guardó la copia"); else toast("No se pudo compartir la copia"); }
+}
+async function restoreBackup(file) {
+  let d; try { d = JSON.parse(await file.text()); } catch (e) { toast("Ese archivo no es una copia válida."); return; }
+  if (!d || !Array.isArray(d.items)) { toast("Ese archivo no es una copia válida."); return; }
+  const toBlob = async (u) => (typeof u === "string" && /^data:image\//.test(u) ? await (await fetch(u)).blob() : null);
+  let ni = 0, nl = 0;
+  for (const it of d.items) {
+    if (!it || typeof it.id !== "string" || items.some((o) => o.id === it.id)) continue;
+    const out = { id: it.id, name: String(it.name || ""), cat: CATS.includes(it.cat) ? it.cat : CATS[0], color: COLORS[it.color] ? it.color : "",
+      seasons: asArr(it.seasons || it.season).filter((x) => SEAS.includes(x)), occs: asArr(it.occs || it.occ).filter((x) => OCC.includes(x)),
+      desc: String(it.desc || ""), link: String(it.link || ""), arch: !!it.arch, photo: null, createdAt: it.createdAt || Date.now() - ni };
+    const b = await toBlob(it.img); if (b) { out.photo = uid("p"); await setPhoto(out.photo, b); }
+    await saveItem(out); ni++;
+  }
+  for (const k of Object.keys(d.days || {})) if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(d.days[k]) && !days[k]) await saveDay(k, d.days[k].filter((x) => typeof x === "string"));
+  for (const l of d.looks || []) {
+    if (!l || typeof l.id !== "string" || looks.some((o) => o.id === l.id) || !/^\d{4}-\d{2}-\d{2}$/.test(l.date || "")) continue;
+    const b = await toBlob(l.img); if (!b) continue;
+    const out = { id: l.id, date: l.date, note: String(l.note || ""), photo: uid("p"), createdAt: l.createdAt || Date.now() };
+    await setPhoto(out.photo, b); await saveLook(out); nl++;
+  }
+  items.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  render(); refreshSheet();
+  toast("Copia restaurada: " + ni + " prendas y " + nl + " looks añadidos.");
+}
+
+/* --- ajustes --- */
+function fmtMB(b) { return b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toFixed(b < 10485760 ? 1 : 0).replace(".", ",") + " MB"; }
+function openAjustes() {
+  let usage = null, preparing = false;
+  const est = async () => { try { if (navigator.storage && navigator.storage.estimate) { usage = await navigator.storage.estimate(); refreshSheet(); } } catch (e) {} };
+  openSheet((s) => {
+    sheetHead(s, "Ajustes", el("span"), btn("btn link", "Listo", closeSheet));
+    const c = el("div", "card"); c.append(el("b", "", "Copia de seguridad"));
+    const last = meta.lastBackup ? new Date(meta.lastBackup) : null;
+    c.append(el("span", "small mute", last ? "Última copia: " + last.getDate() + " de " + MES[last.getMonth()] + " de " + last.getFullYear() + "." : "Aún no has guardado ninguna copia."));
+    if (preparedBackup) {
+      c.append(el("span", "small mute", "Copia lista (" + fmtMB(preparedBackup.size) + "). Elige «Guardar en Archivos» y una carpeta de iCloud Drive."));
+      c.append(btn("btn pri big wide", "Guardar copia", shareBackup));
+    } else {
+      c.append(btn("btn pri big wide", preparing ? "Preparando…" : "Preparar copia de seguridad", async () => {
+        if (preparing) return; preparing = true; refreshSheet();
+        try { preparedBackup = await buildBackup(); } catch (e) { toast("No se pudo preparar la copia."); }
+        preparing = false; refreshSheet();
+      }));
+    }
+    c.append(btn("btn wide", "Restaurar desde una copia", () => { const f = $("#fileBackup"); f.value = ""; f.onchange = async () => { if (f.files[0]) { toast("Restaurando…"); await restoreBackup(f.files[0]); } }; f.click(); }));
+    c.append(el("span", "small mute", "Al restaurar se añaden las prendas, días y looks que falten. No se borra nada."));
+    s.append(c);
+    const e = el("div", "card"); e.append(el("b", "", "Espacio en este iPhone"));
+    if (usage && usage.usage != null) {
+      const pct = usage.quota ? Math.max(1, Math.min(100, (usage.usage / usage.quota) * 100)) : 1;
+      const bar = el("div", "bar"), fill = el("div"); fill.style.width = pct + "%"; bar.append(fill); e.append(bar);
+    }
+    e.append(el("span", "small mute", (usage && usage.usage != null ? fmtMB(usage.usage) + " · " : "") + items.length + (items.length === 1 ? " prenda, " : " prendas, ") + looks.length + (looks.length === 1 ? " look" : " looks")));
+    e.append(el("span", "small mute", meta.persisted ? "Datos marcados como persistentes: el iPhone no los borrará por falta de espacio." : "El iPhone aún no ha marcado los datos como persistentes. Haz copias con frecuencia."));
+    s.append(e);
+    s.append(el("div", "small mute", "Tus fotos se guardan solo en este iPhone. Si borras el icono de la pantalla de inicio, se borran también tus datos: haz una copia antes."));
+    if (!standalone()) s.append(el("div", "small mute", "Para instalarla: en Safari toca Compartir y luego «Añadir a pantalla de inicio»."));
+  });
+  est();
+}
+
+/* ---------------- arranque ---------------- */
+document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => go(t.dataset.tab)));
+$("#plus").onclick = openAdd;
+
+async function init() {
+  try { await store.open(); await loadAll(); }
+  catch (e) { $("#main").replaceChildren(el("div", "empty", "No se pudo abrir el almacenamiento de este navegador. Si estás en modo privado, ábrela en una pestaña normal.")); return; }
+  // normaliza prendas antiguas
+  items.forEach((i) => { i.seasons = asArr(i.seasons); i.occs = asArr(i.occs); });
+  if (!meta.firstRun) { meta.firstRun = Date.now(); store.setMeta("firstRun", meta.firstRun); }
+  try {
+    if (navigator.storage && navigator.storage.persist) {
+      const p = (navigator.storage.persisted && (await navigator.storage.persisted())) || (await navigator.storage.persist());
+      meta.persisted = !!p;
+    }
+  } catch (e) {}
+  render();
+  // si cambia el día con la app abierta, refresca
+  let last = todayKey();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && todayKey() !== last) { last = todayKey(); render(); } });
+}
+if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+init();
