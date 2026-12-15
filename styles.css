@@ -111,3 +111,38 @@ label.f textarea{padding:10px 12px;min-height:70px;resize:none}
 .toast{position:fixed;left:50%;bottom:calc(var(--bot) + 96px);transform:translateX(-50%);background:var(--ink);color:var(--card);padding:10px 16px;border-radius:20px;font-size:14px;z-index:30;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90%;text-align:center}
 .toast.show{opacity:1}
 a{color:var(--acc)}
+
+/* semana como inicio */
+.hero{border-color:var(--acc);box-shadow:0 6px 22px #6b273714}
+.hero h2{font-size:28px}
+.weeknav{display:flex;align-items:center;gap:10px}
+.weeknav .mid{flex:1;text-align:center;display:flex;flex-direction:column;gap:2px}
+.weeknav .icon-btn{font-size:26px;line-height:1;padding-bottom:3px}
+.row.center{justify-content:center;flex-wrap:wrap}
+.datejump{position:relative;overflow:hidden}
+.datejump input{position:absolute;inset:0;width:100%;height:100%;opacity:0;-webkit-appearance:none;appearance:none;border:0}
+.dayrow.past{background:transparent}
+.dayrow.past .when b{color:var(--mute)}
+
+/* prendas por completar */
+.todo{position:absolute;top:8px;left:8px;font-size:11px;letter-spacing:.04em;background:var(--acc);color:var(--on);border-radius:10px;padding:3px 8px}
+
+/* recorte */
+.crop{position:fixed;inset:0;z-index:40;background:#14100e;color:#fff;display:none;flex-direction:column;padding:calc(var(--top) + 8px) 12px calc(var(--bot) + 12px)}
+.crop.open{display:flex}
+.crop .cbar{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:56px}
+.crop .cbar .btn.text{color:#fff}
+.crop .cbar .btn:not(.pri):not(.text){background:transparent;color:#fff;border-color:#ffffff44}
+.crop .seg{background:#ffffff22}
+.crop .seg button{color:#fff}
+.crop .seg button.on{background:#fff;color:var(--ink)}
+.crop .stage{position:relative;flex:1;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.crop canvas{position:absolute}
+.crop .frame{position:absolute;box-shadow:0 0 0 9999px #000000a0;outline:1.5px solid #fff;pointer-events:none;
+  background:linear-gradient(#ffffff55,#ffffff55) 33.33% 0/1px 100% no-repeat,linear-gradient(#ffffff55,#ffffff55) 66.66% 0/1px 100% no-repeat,
+  linear-gradient(#ffffff55,#ffffff55) 0 33.33%/100% 1px no-repeat,linear-gradient(#ffffff55,#ffffff55) 0 66.66%/100% 1px no-repeat}
+.crop .h{position:absolute;width:22px;height:22px;border:3px solid #fff}
+.crop .nw{top:-3px;left:-3px;border-right:0;border-bottom:0}
+.crop .ne{top:-3px;right:-3px;border-left:0;border-bottom:0}
+.crop .sw{bottom:-3px;left:-3px;border-right:0;border-top:0}
+.crop .se{bottom:-3px;right:-3px;border-left:0;border-top:0}

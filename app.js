@@ -1,14 +1,15 @@
 "use strict";
 /* Mi armario · app instalable. Todo se guarda en este dispositivo (IndexedDB). */
 
-const CATS = ["Camisas", "Camisetas y tops", "Jerseys y punto", "Pantalones y faldas", "Vestidos y monos", "Abrigos y chaquetas", "Calzado", "Accesorios"];
+const CATS = ["Camisas", "Camisetas y tops", "Sudaderas", "Jerseys y punto", "Pantalones y faldas", "Vestidos y monos", "Abrigos y chaquetas", "Calzado", "Bolsos", "Accesorios"];
 const SEAS = ["Todo el año", "Verano", "Invierno", "Entretiempo"];
 const OCC = ["Diario", "Trabajo", "Deporte", "Evento / fiesta", "Casa"];
 const COLORS = { "Negro": "#1d1a18", "Blanco": "#fbfaf7", "Gris": "#9a9590", "Beige": "#d6c3a3", "Marrón": "#7a5230", "Azul marino": "#1f2a52", "Azul": "#3f6fb0", "Verde": "#4f6f52", "Rojo": "#b0322b", "Rosa": "#e3a2b3", "Amarillo": "#e8c14a", "Naranja": "#d9792b", "Morado": "#6f4a94", "Estampado": "linear-gradient(45deg,#c0392b,#e8c14a,#3f6fb0)" };
 const MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const DIA = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 const DIA3 = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
-const ITEM_PX = 720, LOOK_PX = 720, PHOTO_BG = "#f4efe8";
+const MES3 = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const ITEM_PX = 720, LOOK_PX = 720, ORIG_PX = 1600, PHOTO_BG = "#f4efe8";
 const BACKUP_DAYS = 14;
 const HANGER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6a2 2 0 1 1 2 2v1.5L3.5 15.6a1 1 0 0 0 .6 1.9h15.8a1 1 0 0 0 .6-1.9L12 9.5"/></svg>';
 const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
@@ -22,6 +23,7 @@ const key = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, 
 const parseKey = (k) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const todayKey = () => key(new Date());
+const monday = (d) => addDays(d, -((d.getDay() + 6) % 7));
 const longDate = (k) => { const d = parseKey(k); return d.getDate() + " de " + MES[d.getMonth()]; };
 const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const asArr = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string" && x) : (typeof v === "string" && v ? [v] : []);
@@ -63,7 +65,7 @@ const store = {
 
 /* ---------------- estado ---------------- */
 let items = [], days = {}, looks = [], photoURL = {}, meta = {};
-const ui = { tab: "hoy", cal: "semana", month: new Date(), cat: "Todas", fSeas: [], fOcc: [], fCol: [], arch: false, sheet: null };
+const ui = { tab: "semana", cal: "semana", week: monday(new Date()), month: new Date(), cat: "Todas", fSeas: [], fOcc: [], fCol: [], arch: false, sheet: null };
 
 async function loadAll() {
   const [its, ds, lks, phs, ms] = await Promise.all(["items", "days", "looks", "photos", "meta"].map((n) => store.all(n)));
@@ -88,6 +90,7 @@ async function deleteItem(id) {
   await store.del("items", id);
   for (const k of Object.keys(days)) if (days[k].includes(id)) await saveDay(k, days[k].filter((x) => x !== id));
   if (it && it.photo) await removePhoto(it.photo);
+  if (it && it.orig) await removePhoto(it.orig);
   touch();
 }
 async function saveDay(k, ids) { if (ids.length) days[k] = ids; else delete days[k]; await store.put("days", { date: k, ids, updatedAt: Date.now() }); touch(); }
@@ -101,20 +104,24 @@ async function deleteLook(id) {
 /* ---------------- fotos ----------------
    Se reducen y se guardan como JPEG. Antes de convertir se pinta un fondo
    claro: así las prendas recortadas (fondo transparente) no salen en negro. */
-function processPhoto(file, max) {
+function loadImage(blob) {
   return new Promise((res, rej) => {
-    const url = URL.createObjectURL(file), im = new Image();
-    im.onload = () => {
-      const s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
-      const cv = document.createElement("canvas"); cv.width = Math.round(im.naturalWidth * s); cv.height = Math.round(im.naturalHeight * s);
-      const cx = cv.getContext("2d"); cx.fillStyle = PHOTO_BG; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(im, 0, 0, cv.width, cv.height);
-      URL.revokeObjectURL(url);
-      cv.toBlob((b) => (b ? res(b) : rej(new Error("foto"))), "image/jpeg", 0.82);
-    };
+    const url = URL.createObjectURL(blob), im = new Image();
+    im.onload = () => { URL.revokeObjectURL(url); res(im); };
     im.onerror = () => { URL.revokeObjectURL(url); rej(new Error("foto")); };
     im.src = url;
   });
 }
+/* Dibuja una imagen (o un trozo: sx, sy, sw, sh) reducida a "max" px sobre fondo claro y la guarda como JPEG. */
+function toJpeg(src, max, sx = 0, sy = 0, sw = src.naturalWidth || src.width, sh = src.naturalHeight || src.height) {
+  return new Promise((res, rej) => {
+    const s = Math.min(1, max / Math.max(sw, sh));
+    const cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(sw * s)); cv.height = Math.max(1, Math.round(sh * s));
+    const cx = cv.getContext("2d"); cx.fillStyle = PHOTO_BG; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(src, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    cv.toBlob((b) => { cv.width = cv.height = 0; b ? res(b) : rej(new Error("foto")); }, "image/jpeg", 0.85);
+  });
+}
+async function processPhoto(file, max) { return toJpeg(await loadImage(file), max); }
 function pickPhoto() {
   return new Promise((res) => {
     const f = $("#filePhoto"); f.value = "";
@@ -122,6 +129,14 @@ function pickPhoto() {
     f.click();
   });
 }
+function pickPhotos() {
+  return new Promise((res) => {
+    const f = $("#filePhotos"); f.value = "";
+    f.onchange = () => res([...f.files]);
+    f.click();
+  });
+}
+const itemLabel = (it) => it.name || it.cat || "Por completar";
 function photoBox(id, cls, colorName) {
   const d = el("div", "ph" + (cls ? " " + cls : ""));
   if (id && photoURL[id]) d.style.backgroundImage = "url(" + photoURL[id] + ")";
@@ -134,9 +149,9 @@ function isDark(hex) { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n
 function render() {
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === ui.tab));
   const m = $("#main"); m.replaceChildren();
-  ({ hoy: renderHoy, armario: renderArmario, semana: renderSemana, looks: renderLooks })[ui.tab](m);
+  ({ armario: renderArmario, semana: renderSemana, looks: renderLooks, ajustes: renderAjustes })[ui.tab](m);
 }
-function go(tab) { ui.tab = tab; closeSheet(); render(); window.scrollTo(0, 0); }
+function go(tab) { ui.tab = tab; if (tab === "ajustes") aj.asked = false; closeSheet(); render(); window.scrollTo(0, 0); }
 
 function itemsOf(k) { return (days[k] || []).map((id) => items.find((i) => i.id === id)).filter(Boolean); }
 function looksOf(k) { return looks.filter((l) => l.date === k); }
@@ -148,7 +163,6 @@ function header(title, sub, right) {
   if (sub && sub.text) l.append(el("div", "small mute", sub.text));
   h.append(l); if (right) h.append(right); return h;
 }
-function gearBtn() { const b = btn("icon-btn", null, openAjustes); b.innerHTML = GEAR; b.setAttribute("aria-label", "Ajustes"); return b; }
 
 function standalone() { return window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches; }
 function backupDue() {
@@ -160,52 +174,6 @@ function backupDue() {
   return null;
 }
 
-/* ---------------- HOY ---------------- */
-function renderHoy(m) {
-  const now = new Date(), tk = key(now), tomorrow = key(addDays(now, 1));
-  m.append(header("Hoy", { eyebrow: DIA[now.getDay()] + ", " + now.getDate() + " de " + MES[now.getMonth()] }, gearBtn()));
-
-  if (!standalone()) {
-    const b = el("div", "banner"); const t = el("div");
-    t.append(el("b", "", "Instálala antes de empezar. "), document.createTextNode("En Safari, toca Compartir y luego «Añadir a pantalla de inicio». Lo que guardes aquí en Safari no pasa a la app instalada."));
-    b.append(t); m.append(b);
-  }
-  const due = backupDue();
-  if (due) { const b = el("div", "banner"); b.append(el("div", "", due), btn("btn pri", "Hacer copia", openAjustes)); m.append(b); }
-
-  const c = el("div", "card"), mine = itemsOf(tk), lk = looksOf(tk);
-  const top = el("div", "spread"); top.append(el("h2", "", "Tu outfit de hoy"), el("span", "small mute", mine.length ? mine.length + (mine.length > 1 ? " prendas" : " prenda") : "")); c.append(top);
-  if (mine.length || lk.length) {
-    const g = el("div", "grid3");
-    lk.slice(0, 1).forEach((l) => { const b = btn("item"); b.append(photoBox(l.photo), el("small", "", "Tu look")); b.onclick = () => openLook(l); g.append(b); });
-    mine.forEach((it) => { const b = btn("item"); b.append(photoBox(it.photo, "", it.color), el("small", "", it.name || it.cat)); b.onclick = () => openItem(it); g.append(b); });
-    c.append(g);
-    const r = el("div", "row"); r.append(btn("btn wide", "Cambiar", () => openDay(tk)), btn("btn wide", lk.length ? "Ver look" : "Foto del look", () => lk.length ? openLook(lk[0]) : openLook(null, tk))); c.append(r);
-  } else {
-    c.append(el("div", "mute", "Aún no has elegido qué ponerte hoy."));
-    const r = el("div", "row"); r.append(btn("btn pri wide", "Elegir outfit", () => openDay(tk)), btn("btn wide", "Foto del look", () => openLook(null, tk))); c.append(r);
-  }
-  m.append(c);
-
-  const t = el("div", "col"), td = addDays(now, 1);
-  const th = el("div", "spread"); th.append(el("h2", "", "Mañana, " + DIA[td.getDay()] + " " + td.getDate())); t.append(th);
-  const row = el("div", "row"); row.style.flexWrap = "wrap";
-  itemsOf(tomorrow).forEach((it) => { const p = photoBox(it.photo, "mini", it.color); row.append(p); });
-  const add = btn("addtile", "+", () => openDay(tomorrow)); add.setAttribute("aria-label", "Planificar mañana"); row.append(add);
-  if (!itemsOf(tomorrow).length) row.append(el("span", "small mute", "Planifícalo esta noche y mañana solo tendrás que vestirte."));
-  t.append(row); m.append(t);
-
-  const w = el("div", "col"); w.append(el("h2", "", "Esta semana"));
-  const g = el("div", "week7");
-  for (let i = 0; i < 7; i++) {
-    const d = addDays(now, i), k = key(d), has = !!(itemsOf(k).length || looksOf(k).length);
-    const b = btn("wd" + (i === 0 ? " today" : "") + (has ? " has" : ""));
-    b.append(el("span", "", i === 0 ? "Hoy" : DIA3[d.getDay()]), el("b", "", d.getDate()), el("i"));
-    b.onclick = () => openDay(k); g.append(b);
-  }
-  w.append(g); m.append(w);
-}
-
 /* ---------------- ARMARIO ---------------- */
 function filtered() {
   return items.filter((i) => !!i.arch === ui.arch && (ui.cat === "Todas" || i.cat === ui.cat)
@@ -215,7 +183,8 @@ function filtered() {
 }
 function itemCard(it, onclick) {
   const b = btn("item" + (it.arch ? " arch" : "")); b.append(photoBox(it.photo, "", it.color));
-  const t = el("div"); t.append(el("b", "", it.name || it.cat));
+  if (it.todo) b.append(el("span", "todo", "Por completar"));
+  const t = el("div"); t.append(el("b", "", itemLabel(it)));
   const meta2 = it.seasons.concat(it.occs).join(" · "); if (meta2) t.append(el("small", "", meta2));
   b.append(t); b.onclick = onclick; return b;
 }
@@ -224,6 +193,8 @@ function renderArmario(m) {
   const fb = btn("btn", null, openFiltros); fb.innerHTML = FILTER; fb.append(document.createTextNode(n ? "Filtros · " + n : "Filtros"));
   const active = items.filter((i) => !i.arch).length;
   m.append(header("Armario", { text: ui.arch ? "Prendas archivadas" : active + (active === 1 ? " prenda" : " prendas") }, fb));
+  const todo = items.filter((i) => i.todo).length;
+  if (todo && !ui.arch) { const b = el("div", "banner"); b.append(el("div", "", todo === 1 ? "Tienes 1 prenda por completar." : "Tienes " + todo + " prendas por completar."), btn("btn pri", "Completar", () => openTodo())); m.append(b); }
   const ch = el("div", "chips scroll");
   ["Todas"].concat(CATS).forEach((c) => ch.append(btn("chip" + (ui.cat === c ? " on" : ""), c, () => { ui.cat = c; render(); })));
   m.append(ch);
@@ -233,40 +204,93 @@ function renderArmario(m) {
   }
   const list = filtered();
   if (!items.length) {
-    const e = el("div", "empty"); e.append(el("div", "", "Tu armario está vacío."), el("br"), btn("btn pri", "Añadir tu primera prenda", () => openItem(null))); m.append(e);
+    const e = el("div", "empty"); e.append(el("div", "", "Tu armario está vacío."), el("br"), btn("btn pri", "Añadir tu primera prenda", () => openItem(null)), el("br"), el("br"), btn("btn", "Añadir varias fotos a la vez", importMany)); m.append(e);
   } else if (!list.length) m.append(el("div", "empty", ui.arch ? "No tienes prendas archivadas con estos filtros." : "No hay prendas con estos filtros."));
   else { const g = el("div", "grid"); list.forEach((it) => g.append(itemCard(it, () => openItem(it)))); m.append(g); }
   if (items.some((i) => i.arch) || ui.arch) { const a = btn("btn text mute", ui.arch ? "Volver al armario activo" : "Ver prendas archivadas", () => { ui.arch = !ui.arch; render(); }); a.style.alignSelf = "center"; a.style.textDecoration = "underline"; m.append(a); }
 }
 
 /* ---------------- SEMANA / MES ---------------- */
+function banners(m) {
+  if (!standalone()) {
+    const b = el("div", "banner"); const t = el("div");
+    t.append(el("b", "", "Instálala antes de empezar. "), document.createTextNode("En Safari, toca Compartir y luego «Añadir a pantalla de inicio». Lo que guardes aquí en Safari no pasa a la app instalada."));
+    b.append(t); m.append(b);
+  }
+  const due = backupDue();
+  if (due) { const b = el("div", "banner"); b.append(el("div", "", due), btn("btn pri", "Hacer copia", () => go("ajustes"))); m.append(b); }
+}
+function todayCard() {
+  const tk = todayKey(), c = el("div", "card hero"), mine = itemsOf(tk), lk = looksOf(tk);
+  const top = el("div", "spread"); top.append(el("h2", "", "Tu outfit de hoy"), el("span", "small mute", mine.length ? mine.length + (mine.length > 1 ? " prendas" : " prenda") : "")); c.append(top);
+  if (mine.length || lk.length) {
+    const g = el("div", mine.length + Math.min(lk.length, 1) <= 2 ? "grid" : "grid3");
+    lk.slice(0, 1).forEach((l) => { const b = btn("item"); b.append(photoBox(l.photo), el("small", "", "Tu look")); b.onclick = () => openLook(l); g.append(b); });
+    mine.forEach((it) => { const b = btn("item"); b.append(photoBox(it.photo, "", it.color), el("small", "", itemLabel(it))); b.onclick = () => openItem(it); g.append(b); });
+    c.append(g);
+    const r = el("div", "row"); r.append(btn("btn wide", "Cambiar", () => openDay(tk)), btn("btn wide", lk.length ? "Ver look" : "Foto del look", () => lk.length ? openLook(lk[0]) : openLook(null, tk))); c.append(r);
+  } else {
+    c.append(el("div", "mute", "Aún no has elegido qué ponerte hoy."));
+    const r = el("div", "row"); r.append(btn("btn pri wide", "Elegir outfit", () => openDay(tk)), btn("btn wide", "Foto del look", () => openLook(null, tk))); c.append(r);
+  }
+  return c;
+}
+function weekTitle(mon) {
+  const diff = Math.round((mon - monday(new Date())) / (7 * 864e5));
+  return diff === 0 ? "Esta semana" : diff === -1 ? "Semana pasada" : diff === 1 ? "Próxima semana" : diff < 0 ? "Hace " + -diff + " semanas" : "Dentro de " + diff + " semanas";
+}
+function weekRange(mon) {
+  const sun = addDays(mon, 6), y = new Date().getFullYear();
+  return mon.getDate() + (mon.getMonth() !== sun.getMonth() ? " " + MES3[mon.getMonth()] : "") + " – " + sun.getDate() + " " + MES3[sun.getMonth()] + (sun.getFullYear() !== y ? " " + sun.getFullYear() : "");
+}
+function goToDate(k) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) return;
+  const d = parseKey(k); ui.week = monday(d); ui.month = new Date(d.getFullYear(), d.getMonth(), 1); render(); openDay(k);
+}
+function dateJump() {
+  const wrap = el("label", "btn datejump"); wrap.append(document.createTextNode("Ir a una fecha"));
+  const i = el("input"); i.type = "date"; i.value = todayKey(); i.setAttribute("aria-label", "Ir a una fecha");
+  i.onchange = () => goToDate(i.value); wrap.append(i); return wrap;
+}
 function renderSemana(m) {
   const seg = el("div", "seg");
   seg.append(btn(ui.cal === "semana" ? "on" : "", "Semana", () => { ui.cal = "semana"; render(); }), btn(ui.cal === "mes" ? "on" : "", "Mes", () => { ui.cal = "mes"; render(); }));
-  const now = new Date();
+  const now = new Date(), tk = todayKey();
+  m.append(header(ui.cal === "semana" ? "Semana" : "Mes", { eyebrow: DIA[now.getDay()] + ", " + now.getDate() + " de " + MES[now.getMonth()] }, seg));
+  banners(m);
   if (ui.cal === "semana") {
-    m.append(header("Semana", { text: "Planifica los próximos 7 días" }, seg));
+    m.append(todayCard());
+    const mon = ui.week, isThis = key(mon) === key(monday(now));
+    const nav = el("div", "weeknav");
+    const prev = btn("icon-btn", "‹", () => { ui.week = addDays(ui.week, -7); render(); }); prev.setAttribute("aria-label", "Semana anterior");
+    const next = btn("icon-btn", "›", () => { ui.week = addDays(ui.week, 7); render(); }); next.setAttribute("aria-label", "Semana siguiente");
+    const mid = el("div", "mid"); mid.append(el("h2", "", weekTitle(mon)), el("span", "small mute", weekRange(mon)));
+    nav.append(prev, mid, next); m.append(nav);
     const c = el("div", "col");
     for (let i = 0; i < 7; i++) {
-      const d = addDays(now, i), k = key(d), its = itemsOf(k), lk = looksOf(k);
-      const r = btn("dayrow" + (i === 0 ? " today" : ""));
-      const w = el("div", "when"); w.append(el("span", "", i === 0 ? "Hoy" : DIA3[d.getDay()]), el("b", "", d.getDate()));
+      const d = addDays(mon, i), k = key(d), its = itemsOf(k), lk = looksOf(k), has = its.length || lk.length;
+      const r = btn("dayrow" + (k === tk ? " today" : "") + (k < tk ? " past" : ""));
+      const w = el("div", "when"); w.append(el("span", "", k === tk ? "Hoy" : DIA3[d.getDay()]), el("b", "", d.getDate()));
       const what = el("div", "what");
       lk.slice(0, 1).forEach((l) => what.append(photoBox(l.photo, "tiny")));
       its.slice(0, 5).forEach((it) => what.append(photoBox(it.photo, "tiny", it.color)));
-      if (!its.length && !lk.length) what.append(el("span", "small mute", "Sin planificar"));
-      r.append(w, what, el("span", "act", its.length || lk.length ? "Editar" : "Planificar"));
+      if (!has) what.append(el("span", "small mute", k < tk ? "Sin registrar" : "Sin planificar"));
+      r.append(w, what, el("span", "act", has ? (k < tk ? "Ver" : "Editar") : (k < tk ? "Añadir" : "Planificar")));
       r.onclick = () => openDay(k); c.append(r);
     }
     m.append(c);
+    const r = el("div", "row center");
+    if (!isThis) r.append(btn("btn", "Volver a hoy", () => { ui.week = monday(new Date()); render(); }));
+    r.append(dateJump()); m.append(r);
   } else {
     const y = ui.month.getFullYear(), mo = ui.month.getMonth();
-    m.append(header("Mes", { text: MES[mo] + " " + y }, seg));
-    const nav = el("div", "spread");
-    nav.append(btn("btn", "‹ Anterior", () => { ui.month = new Date(y, mo - 1, 1); render(); }), btn("btn", "Siguiente ›", () => { ui.month = new Date(y, mo + 1, 1); render(); }));
-    m.append(nav);
+    const nav = el("div", "weeknav");
+    const prev = btn("icon-btn", "‹", () => { ui.month = new Date(y, mo - 1, 1); render(); }); prev.setAttribute("aria-label", "Mes anterior");
+    const next = btn("icon-btn", "›", () => { ui.month = new Date(y, mo + 1, 1); render(); }); next.setAttribute("aria-label", "Mes siguiente");
+    const mid = el("div", "mid"); mid.append(el("h2", "", MES[mo][0].toUpperCase() + MES[mo].slice(1) + " " + y));
+    nav.append(prev, mid, next); m.append(nav);
     const g = el("div", "week7"); ["L", "M", "X", "J", "V", "S", "D"].forEach((d) => { const h = el("div", "small mute", d); h.style.textAlign = "center"; g.append(h); });
-    const first = (new Date(y, mo, 1).getDay() + 6) % 7, n = new Date(y, mo + 1, 0).getDate(), tk = todayKey();
+    const first = (new Date(y, mo, 1).getDay() + 6) % 7, n = new Date(y, mo + 1, 0).getDate();
     for (let i = 0; i < first; i++) g.append(el("div", "wd off"));
     for (let d = 1; d <= n; d++) {
       const k = key(new Date(y, mo, d)), has = !!(itemsOf(k).length || looksOf(k).length);
@@ -274,6 +298,9 @@ function renderSemana(m) {
       b.style.minHeight = "52px"; b.append(el("b", "", d), el("i")); b.onclick = () => openDay(k); g.append(b);
     }
     m.append(g, el("div", "small mute", "El punto indica que ese día tiene outfit o look. Toca un día para verlo."));
+    const r = el("div", "row center");
+    if (y !== now.getFullYear() || mo !== now.getMonth()) r.append(btn("btn", "Volver a hoy", () => { ui.month = new Date(); render(); }));
+    r.append(dateJump()); m.append(r);
   }
 }
 
@@ -302,35 +329,64 @@ function multiChips(list, sel, onToggle, dots) {
 }
 const tog = (arr, v) => (arr.includes(v) ? arr.filter((x) => x !== v) : arr.concat(v));
 
+/* --- foto en las fichas: elegir, cambiar y recortar ---
+   "ph" guarda el estado: photo (id guardado), orig (id de la foto grande, si la hay),
+   src (foto original elegida o recortada, para volver a recortar), blob/url (foto nueva lista para guardar). */
+function newPhotoState(photo, orig) { return { photo, orig: orig || null, src: null, blob: null, url: null }; }
+function setNewPhoto(ph, src, blob) { ph.src = src; ph.blob = blob; if (ph.url) URL.revokeObjectURL(ph.url); ph.url = URL.createObjectURL(blob); }
+function photoBlob(id) { return id && photoURL[id] ? fetch(photoURL[id]).then((r) => r.blob()) : Promise.resolve(null); }
+function photoEditor(ph, px, colorName, hint) {
+  const pe = el("div", "photo-edit");
+  const box = ph.url ? (() => { const x = el("div", "ph"); x.style.backgroundImage = "url(" + ph.url + ")"; return x; })() : photoBox(ph.photo, "", colorName);
+  const side = el("div", "col"); side.style.flex = "1";
+  const has = ph.photo || ph.blob;
+  side.append(btn("btn", has ? "Cambiar foto" : "Elegir foto", async () => {
+    const f = await pickPhoto(); if (!f) return;
+    try { setNewPhoto(ph, f, await processPhoto(f, px)); refreshSheet(); } catch (e) { toast("No se pudo leer esa foto."); }
+  }));
+  if (has) side.append(btn("btn", "Recortar", async () => {
+    try {
+      const src = ph.src || (await photoBlob(ph.orig)) || (await photoBlob(ph.photo)); if (!src) return;
+      const out = await cropPhoto(src); if (!out) return;
+      setNewPhoto(ph, out, await processPhoto(out, px)); refreshSheet();
+    } catch (e) { toast("No se pudo recortar esa foto."); }
+  }));
+  if (hint) side.append(el("div", "small mute", hint));
+  pe.append(box, side); return pe;
+}
+/* guarda la foto nueva (si la hay) y devuelve el id de la foto que queda */
+async function commitPhoto(ph, shared) {
+  if (!ph.blob) return ph.photo;
+  const id = uid("p"); await setPhoto(id, ph.blob);
+  if (ph.photo && !(shared && shared(ph.photo))) await removePhoto(ph.photo);
+  return id;
+}
+
 /* --- ficha de prenda --- */
 function openItem(it) {
   const d = it ? { ...it, seasons: [...it.seasons], occs: [...it.occs] } : { id: null, name: "", cat: ui.cat !== "Todas" ? ui.cat : CATS[0], color: "", seasons: [], occs: [], desc: "", link: "", arch: false, photo: null };
-  let newBlob = null, newURL = null, confirm = false, busy = false;
+  const ph = newPhotoState(d.photo, d.orig);
+  let confirm = false, busy = false;
   const save = async () => {
     if (busy) return;
-    if (!newBlob && !d.photo && !d.name.trim()) { toast("Añade una foto o un nombre."); return; }
+    if (!ph.blob && !d.photo && !d.name.trim()) { toast("Añade una foto o un nombre."); return; }
+    if (!d.cat) { toast("Elige una categoría."); return; }
     busy = true;
     try {
       const out = { id: d.id || uid("i"), name: d.name.trim(), cat: d.cat, color: d.color, seasons: d.seasons, occs: d.occs, desc: d.desc.trim(), link: d.link.trim(), arch: !!d.arch, photo: d.photo, createdAt: d.createdAt || Date.now() };
-      if (newBlob) { const old = out.photo; out.photo = uid("p"); await setPhoto(out.photo, newBlob); if (old) await removePhoto(old); }
-      await saveItem(out); closeSheet(); render(); toast(it ? "Prenda guardada" : "Prenda añadida");
+      out.photo = await commitPhoto(ph);
+      await saveItem(out); if (d.orig) await removePhoto(d.orig);
+      closeSheet(); render(); toast(it ? (it.todo ? "Prenda completada" : "Prenda guardada") : "Prenda añadida");
     } catch (e) { toast("No se pudo guardar. Comprueba el espacio del iPhone."); }
     busy = false;
   };
   openSheet((s) => {
-    sheetHead(s, it ? "Editar prenda" : "Nueva prenda", btn("btn text mute", "Cancelar", closeSheet), btn("btn link", "Guardar", save));
-    const pe = el("div", "photo-edit");
-    const ph = newURL ? (() => { const x = el("div", "ph"); x.style.backgroundImage = "url(" + newURL + ")"; return x; })() : photoBox(d.photo, "", d.color);
-    const side = el("div", "col"); side.style.flex = "1";
-    side.append(btn("btn", d.photo || newBlob ? "Cambiar foto" : "Elegir foto", async () => {
-      const f = await pickPhoto(); if (!f) return;
-      try { newBlob = await processPhoto(f, ITEM_PX); if (newURL) URL.revokeObjectURL(newURL); newURL = URL.createObjectURL(newBlob); refreshSheet(); } catch (e) { toast("No se pudo leer esa foto."); }
-    }), el("div", "small mute", "Haz la foto o elígela de tu galería. Las prendas recortadas se guardan sobre fondo claro."));
-    pe.append(ph, side); s.append(pe);
+    sheetHead(s, it ? (it.todo ? "Completar prenda" : "Editar prenda") : "Nueva prenda", btn("btn text mute", "Cancelar", closeSheet), btn("btn link", "Guardar", save));
+    s.append(photoEditor(ph, ITEM_PX, d.color, "Haz la foto o elígela de tu galería. Las prendas sin fondo se guardan sobre fondo claro."));
     const name = el("input"); name.value = d.name; name.placeholder = "Camisa de lino blanca"; name.oninput = () => (d.name = name.value);
     const ln = el("label", "f", "Nombre"); ln.append(name); s.append(ln);
     const two = el("div", "two");
-    const cat = el("select"); CATS.forEach((c) => { const o = el("option", "", c); o.value = c; cat.append(o); }); cat.value = d.cat; cat.onchange = () => (d.cat = cat.value);
+    const cat = el("select"); if (!d.cat) { const o = el("option", "", "Elige…"); o.value = ""; o.disabled = true; cat.append(o); } CATS.forEach((c) => { const o = el("option", "", c); o.value = c; cat.append(o); }); cat.value = d.cat; cat.onchange = () => (d.cat = cat.value);
     const col = el("select"); const o0 = el("option", "", "Sin indicar"); o0.value = ""; col.append(o0); Object.keys(COLORS).forEach((c) => { const o = el("option", "", c); o.value = c; col.append(o); }); col.value = d.color || ""; col.onchange = () => (d.color = col.value);
     const lc = el("label", "f", "Categoría"); lc.append(cat); const lco = el("label", "f", "Color"); lco.append(col); two.append(lc, lco); s.append(two);
     const sc = el("div", "col"); sc.style.gap = "6px"; sc.append(el("span", "small mute", "Temporada (puedes marcar varias)"), multiChips(SEAS, d.seasons, (v) => { d.seasons = tog(d.seasons, v); refreshSheet(); })); s.append(sc);
@@ -373,10 +429,13 @@ function openFiltros() {
 function openAdd() {
   openSheet((s) => {
     sheetHead(s, "Añadir", el("span"), btn("btn text mute", "Cerrar", closeSheet));
+    const todo = items.filter((i) => i.todo).length;
     const ch = (t, sub, fn) => { const b = btn("choice", null, fn); b.append(el("b", "", t), el("span", "", sub)); return b; };
     s.append(ch("Prenda nueva", "Haz una foto o elígela de tu galería", () => openItem(null)),
+      ch("Varias prendas a la vez", "Elige varias fotos de tu galería y complétalas después", importMany),
       ch("Look de hoy", "Una foto tuya con el outfit puesto", () => openLook(null, todayKey())),
-      ch("Planificar un día", "Elige prendas para mañana o la semana", () => { ui.cal = "semana"; go("semana"); }));
+      ch("Planificar un día", "Elige prendas para mañana o la semana", () => { ui.cal = "semana"; ui.week = monday(new Date()); go("semana"); }));
+    if (todo) s.append(ch("Completar prendas", (todo === 1 ? "Tienes 1 prenda" : "Tienes " + todo + " prendas") + " por completar", () => openTodo()));
   });
 }
 
@@ -393,7 +452,7 @@ function openDay(k) {
       const mine = items.filter((i) => sel.has(i.id));
       if (mine.length) {
         const g = el("div", "grid3");
-        mine.forEach((it) => { const w = el("div", "item"); w.append(photoBox(it.photo, "", it.color), el("small", "", it.name || it.cat), btn("btn text small mute", "Quitar", async () => { sel.delete(it.id); await persist(); refreshSheet(); })); g.append(w); });
+        mine.forEach((it) => { const w = el("div", "item"); w.append(photoBox(it.photo, "", it.color), el("small", "", itemLabel(it)), btn("btn text small mute", "Quitar", async () => { sel.delete(it.id); await persist(); refreshSheet(); })); g.append(w); });
         s.append(g);
       } else if (!lk.length) s.append(el("div", "mute", "Este día está vacío. ¿Qué te pones?"));
       const r = el("div", "row"); r.append(btn("btn pri wide", "+ Prendas", () => { mode = "pick"; refreshSheet(); }), btn("btn wide", "+ Look guardado", () => { mode = "looks"; refreshSheet(); })); s.append(r);
@@ -407,7 +466,7 @@ function openDay(k) {
       if (!list.length) s.append(el("div", "empty", items.length ? "No hay prendas en esta categoría." : "Primero añade prendas a tu armario."));
       else {
         const g = el("div", "grid3");
-        list.forEach((it) => { const b = btn("item" + (sel.has(it.id) ? " sel" : "")); b.append(photoBox(it.photo, "", it.color), el("small", "", it.name || it.cat)); if (sel.has(it.id)) b.append(el("span", "check", "✓")); b.onclick = () => { sel.has(it.id) ? sel.delete(it.id) : sel.add(it.id); refreshSheet(); }; g.append(b); });
+        list.forEach((it) => { const b = btn("item" + (sel.has(it.id) ? " sel" : "")); b.append(photoBox(it.photo, "", it.color), el("small", "", itemLabel(it))); if (sel.has(it.id)) b.append(el("span", "check", "✓")); b.onclick = () => { sel.has(it.id) ? sel.delete(it.id) : sel.add(it.id); refreshSheet(); }; g.append(b); });
         s.append(g);
       }
       s.append(btn("btn pri big wide", "Hecho", async () => { await persist(); mode = "view"; refreshSheet(); }));
@@ -431,29 +490,23 @@ function openDay(k) {
 /* --- look --- */
 function openLook(l, date) {
   const d = l ? { ...l } : { id: null, date: date || todayKey(), note: "", photo: null };
-  let newBlob = null, newURL = null, confirm = false, busy = false;
+  const ph = newPhotoState(d.photo);
+  let confirm = false, busy = false;
   const save = async () => {
     if (busy) return;
-    if (!newBlob && !d.photo) { toast("Sube primero una foto."); return; }
+    if (!ph.blob && !d.photo) { toast("Sube primero una foto."); return; }
     if (!d.date) { toast("Elige un día."); return; }
     busy = true;
     try {
       const out = { id: d.id || uid("l"), date: d.date, note: (d.note || "").trim(), photo: d.photo, createdAt: d.createdAt || Date.now() };
-      if (newBlob) { const old = out.photo; out.photo = uid("p"); await setPhoto(out.photo, newBlob); if (old && !looks.some((o) => o.id !== out.id && o.photo === old)) await removePhoto(old); }
+      out.photo = await commitPhoto(ph, (old) => looks.some((o) => o.id !== out.id && o.photo === old));
       await saveLook(out); closeSheet(); render(); toast("Look guardado");
     } catch (e) { toast("No se pudo guardar. Comprueba el espacio del iPhone."); }
     busy = false;
   };
   openSheet((s) => {
     sheetHead(s, l ? "Look del " + longDate(d.date) : "Nuevo look", btn("btn text mute", "Cancelar", closeSheet), btn("btn link", "Guardar", save));
-    const pe = el("div", "photo-edit");
-    const ph = newURL ? (() => { const x = el("div", "ph"); x.style.backgroundImage = "url(" + newURL + ")"; return x; })() : photoBox(d.photo);
-    const side = el("div", "col"); side.style.flex = "1";
-    side.append(btn("btn", d.photo || newBlob ? "Cambiar foto" : "Elegir foto", async () => {
-      const f = await pickPhoto(); if (!f) return;
-      try { newBlob = await processPhoto(f, LOOK_PX); if (newURL) URL.revokeObjectURL(newURL); newURL = URL.createObjectURL(newBlob); refreshSheet(); } catch (e) { toast("No se pudo leer esa foto."); }
-    }));
-    pe.append(ph, side); s.append(pe);
+    s.append(photoEditor(ph, LOOK_PX));
     const dt = el("input"); dt.type = "date"; dt.value = d.date; dt.onchange = () => (d.date = dt.value);
     const ldt = el("label", "f", "Día"); ldt.append(dt); s.append(ldt);
     const nt = el("textarea"); nt.value = d.note || ""; nt.placeholder = "Ocasión, cómo te sentiste, qué cambiarías…"; nt.oninput = () => (d.note = nt.value);
@@ -468,14 +521,167 @@ function openLook(l, date) {
   });
 }
 
+/* ---------------- varias prendas a la vez ----------------
+   Cada foto se guarda enseguida como prenda «por completar» (todo: true, sin categoría).
+   También se guarda una copia más grande (orig) para poder recortar sin perder calidad;
+   se borra al completar la prenda. */
+async function importMany() {
+  const files = await pickPhotos(); if (!files.length) return;
+  const st = { done: 0, fail: 0, total: files.length, stop: false };
+  openSheet((s) => {
+    sheetHead(s, "Añadiendo fotos", el("span"), el("span"));
+    s.append(el("div", "", "Preparando " + Math.min(st.done + st.fail + 1, st.total) + " de " + st.total + "…"));
+    const bar = el("div", "bar"), fill = el("div"); fill.style.width = Math.round(((st.done + st.fail) / st.total) * 100) + "%"; bar.append(fill); s.append(bar);
+    s.append(el("div", "small mute", "No cierres la app hasta que termine. Las fotos se guardan solo en este iPhone."));
+  });
+  const base = Date.now();
+  for (let i = 0; i < files.length; i++) {
+    let im = null;
+    try { im = await loadImage(files[i]); } catch (e) { st.fail++; refreshSheet(); continue; }
+    try {
+      const small = await toJpeg(im, ITEM_PX), big = await toJpeg(im, ORIG_PX);
+      const it = { id: uid("i"), name: "", cat: "", color: "", seasons: [], occs: [], desc: "", link: "", arch: false, photo: uid("p"), orig: uid("p"), todo: true, createdAt: base + i };
+      await setPhoto(it.photo, small); await setPhoto(it.orig, big); await saveItem(it); st.done++;
+    } catch (e) { st.fail++; toast("No queda espacio para más fotos."); break; }
+    refreshSheet();
+  }
+  render();
+  if (st.fail) toast(st.done + " fotos añadidas. " + st.fail + (st.fail === 1 ? " no se pudo leer." : " no se pudieron leer."));
+  else toast(st.done === 1 ? "1 foto añadida" : st.done + " fotos añadidas");
+  if (st.done) openTodo(); else closeSheet();
+}
+
+function openTodo() {
+  const queue = () => items.filter((i) => i.todo).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const skipped = new Set();
+  let it = null, d = null, ph = null, confirm = false, busy = false, saved = 0;
+  const load = () => {
+    const q = queue().filter((i) => !skipped.has(i.id));
+    if (!q.length) { closeSheet(); render(); if (saved) toast(saved === 1 ? "1 prenda completada" : saved + " prendas completadas"); return false; }
+    it = q[0]; d = { ...it, seasons: [...it.seasons], occs: [...it.occs] }; ph = newPhotoState(it.photo, it.orig); confirm = false; return true;
+  };
+  const next = () => { if (load()) { refreshSheet(); $("#sheet").scrollTop = 0; } };
+  const save = async () => {
+    if (busy) return;
+    if (!d.cat) { toast("Elige una categoría."); return; }
+    busy = true;
+    try {
+      const out = { id: it.id, name: d.name.trim(), cat: d.cat, color: d.color, seasons: d.seasons, occs: d.occs, desc: d.desc || "", link: d.link || "", arch: false, photo: it.photo, createdAt: it.createdAt };
+      out.photo = await commitPhoto(ph);
+      await saveItem(out); if (it.orig) await removePhoto(it.orig);
+      saved++; render(); next();
+    } catch (e) { toast("No se pudo guardar. Comprueba el espacio del iPhone."); }
+    busy = false;
+  };
+  if (!load()) return;
+  openSheet((s) => {
+    const left = queue().length;
+    sheetHead(s, "Completar prendas", btn("btn text mute", "Cerrar", () => { closeSheet(); render(); }), el("span", "small mute", "Quedan " + left));
+    s.append(photoEditor(ph, ITEM_PX, d.color));
+    const label = (t) => el("span", "small mute", t);
+    const cc = el("div", "col"); cc.style.gap = "6px"; cc.append(label("Categoría"), multiChips(CATS, [d.cat], (v) => { d.cat = v; refreshSheet(); })); s.append(cc);
+    const co = el("div", "col"); co.style.gap = "6px"; co.append(label("Color"), multiChips(Object.keys(COLORS), [d.color], (v) => { d.color = d.color === v ? "" : v; refreshSheet(); }, true)); s.append(co);
+    const sc = el("div", "col"); sc.style.gap = "6px"; sc.append(label("Temporada"), multiChips(SEAS, d.seasons, (v) => { d.seasons = tog(d.seasons, v); refreshSheet(); })); s.append(sc);
+    const oc = el("div", "col"); oc.style.gap = "6px"; oc.append(label("Ocasión"), multiChips(OCC, d.occs, (v) => { d.occs = tog(d.occs, v); refreshSheet(); })); s.append(oc);
+    const name = el("input"); name.value = d.name; name.placeholder = "Opcional: sudadera gris de capucha"; name.oninput = () => (d.name = name.value);
+    const ln = el("label", "f", "Nombre"); ln.append(name); s.append(ln);
+    s.append(btn("btn pri big wide", left > 1 ? "Guardar y siguiente" : "Guardar", save));
+    const r = el("div", "row");
+    if (left > 1) r.append(btn("btn wide", "Saltar", () => { skipped.add(it.id); next(); }));
+    if (!confirm) r.append(btn("btn wide del", "Eliminar foto", () => { confirm = true; refreshSheet(); }));
+    s.append(r);
+    if (confirm) {
+      const c = el("div", "confirm"); c.append(el("span", "", "¿Eliminar esta foto? No se guardará como prenda."));
+      const rr = el("div", "row"); rr.append(btn("btn wide", "No", () => { confirm = false; refreshSheet(); }), btn("btn danger wide", "Sí, eliminar", async () => { await deleteItem(it.id); render(); next(); }));
+      c.append(rr); s.append(c);
+    }
+    s.append(el("div", "small mute", "La descripción y el enlace de la tienda puedes añadirlos después desde la ficha de la prenda."));
+  });
+}
+
+/* ---------------- recortar foto ----------------
+   Pantalla completa con un marco que se mueve y se agranda con el dedo.
+   Devuelve un JPEG (máx. ORIG_PX) o null si se cancela. */
+function cropPhoto(blob) {
+  return new Promise(async (resolve) => {
+    let im; try { im = await loadImage(blob); } catch (e) { toast("No se pudo leer esa foto."); resolve(null); return; }
+    const root = $("#crop");
+    let rot = 0, ratio = 3 / 4, work = null, W = 0, H = 0, r = null, sc = 1, ox = 0, oy = 0, drag = null;
+    const stage = el("div", "stage"), frame = el("div", "frame");
+    ["nw", "ne", "sw", "se"].forEach((h) => frame.append(el("i", "h " + h)));
+    const makeWork = () => {
+      const nw = im.naturalWidth, nh = im.naturalHeight, k = Math.min(1, 2000 / Math.max(nw, nh)), w = Math.round(nw * k), h = Math.round(nh * k);
+      const side = rot % 180 !== 0;
+      if (work) work.width = 0;
+      work = document.createElement("canvas"); work.width = W = side ? h : w; work.height = H = side ? w : h;
+      const cx = work.getContext("2d"); cx.translate(W / 2, H / 2); cx.rotate((rot * Math.PI) / 180); cx.drawImage(im, -w / 2, -h / 2, w, h);
+      stage.replaceChildren(work, frame);
+    };
+    const resetRect = () => {
+      if (!ratio) { r = { x: 0, y: 0, w: W, h: H }; return; }
+      let w = Math.min(W, H * ratio), h = w / ratio; r = { x: (W - w) / 2, y: (H - h) / 2, w, h };
+    };
+    const layout = () => {
+      const sw = stage.clientWidth, sh = stage.clientHeight; if (!sw || !sh) return;
+      sc = Math.min(sw / W, sh / H); ox = (sw - W * sc) / 2; oy = (sh - H * sc) / 2;
+      Object.assign(work.style, { width: W * sc + "px", height: H * sc + "px", left: ox + "px", top: oy + "px" });
+      Object.assign(frame.style, { left: ox + r.x * sc + "px", top: oy + r.y * sc + "px", width: r.w * sc + "px", height: r.h * sc + "px" });
+    };
+    const pt = (e) => { const b = stage.getBoundingClientRect(); return { x: (e.clientX - b.left - ox) / sc, y: (e.clientY - b.top - oy) / sc }; };
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    stage.addEventListener("pointerdown", (e) => {
+      const p = pt(e), tol = 34 / sc;
+      const corners = { nw: [r.x, r.y], ne: [r.x + r.w, r.y], sw: [r.x, r.y + r.h], se: [r.x + r.w, r.y + r.h] };
+      let best = null, bd = tol;
+      for (const [k, [cx, cy]] of Object.entries(corners)) { const dd = Math.hypot(p.x - cx, p.y - cy); if (dd < bd) { bd = dd; best = k; } }
+      if (best) {
+        const ax = best.includes("w") ? r.x + r.w : r.x, ay = best.includes("n") ? r.y + r.h : r.y;
+        drag = { mode: "size", ax, ay, dx: best.includes("w") ? -1 : 1, dy: best.includes("n") ? -1 : 1 };
+      } else if (p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h) drag = { mode: "move", p, r0: { ...r } };
+      else return;
+      stage.setPointerCapture(e.pointerId); e.preventDefault();
+    });
+    stage.addEventListener("pointermove", (e) => {
+      if (!drag) return; e.preventDefault();
+      const p = pt(e), min = 60 / sc;
+      if (drag.mode === "move") {
+        r.x = clamp(drag.r0.x + p.x - drag.p.x, 0, W - r.w); r.y = clamp(drag.r0.y + p.y - drag.p.y, 0, H - r.h);
+      } else {
+        const limW = drag.dx > 0 ? W - drag.ax : drag.ax, limH = drag.dy > 0 ? H - drag.ay : drag.ay;
+        let w = clamp((p.x - drag.ax) * drag.dx, min, limW), h = clamp((p.y - drag.ay) * drag.dy, min, limH);
+        if (ratio) { w = Math.max(w, h * ratio); w = Math.min(w, limW, limH * ratio); h = w / ratio; }
+        r = { x: drag.dx > 0 ? drag.ax : drag.ax - w, y: drag.dy > 0 ? drag.ay : drag.ay - h, w, h };
+      }
+      layout();
+    });
+    const end = () => { drag = null; };
+    stage.addEventListener("pointerup", end); stage.addEventListener("pointercancel", end);
+    const close = (val) => { window.removeEventListener("resize", layout); root.classList.remove("open"); root.replaceChildren(); if (work) work.width = 0; resolve(val); };
+    const draw = () => {
+      const top = el("div", "cbar");
+      top.append(btn("btn text", "Cancelar", () => close(null)), el("b", "", "Recortar"), btn("btn pri", "Hecho", async () => {
+        try { close(await toJpeg(work, ORIG_PX, Math.round(r.x), Math.round(r.y), Math.round(r.w), Math.round(r.h))); } catch (e) { toast("No se pudo recortar."); close(null); }
+      }));
+      const bot = el("div", "cbar");
+      const seg = el("div", "seg");
+      seg.append(btn(ratio ? "on" : "", "Como tarjeta", () => { ratio = 3 / 4; resetRect(); draw(); }), btn(ratio ? "" : "on", "Libre", () => { ratio = 0; resetRect(); draw(); }));
+      bot.append(btn("btn", "Girar ↻", () => { rot = (rot + 90) % 360; makeWork(); resetRect(); layout(); }), seg);
+      root.replaceChildren(top, stage, bot); layout();
+    };
+    makeWork(); resetRect(); root.classList.add("open"); draw();
+    requestAnimationFrame(layout); window.addEventListener("resize", layout);
+  });
+}
+
 /* ---------------- copia de seguridad ---------------- */
 const blobToDataURL = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
 async function buildBackup() {
-  const photos = await store.all("photos"), map = {};
+  const used = new Set(items.map((i) => i.photo).concat(looks.map((l) => l.photo)));
+  const photos = (await store.all("photos")).filter((p) => used.has(p.id)), map = {};
   for (const p of photos) map[p.id] = await blobToDataURL(p.blob);
   const data = {
     v: 3, app: "mi-armario", exportedAt: new Date().toISOString(),
-    items: items.map((i) => ({ ...i, img: i.photo ? map[i.photo] || "" : "" })),
+    items: items.map(({ orig, ...i }) => ({ ...i, img: i.photo ? map[i.photo] || "" : "" })),
     days, looks: looks.map((l) => ({ ...l, img: l.photo ? map[l.photo] || "" : "" })),
   };
   const name = "mi-armario-" + todayKey() + ".json";
@@ -488,7 +694,7 @@ async function shareBackup() {
     if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: f.name });
     else { const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
     meta.lastBackup = Date.now(); await store.setMeta("lastBackup", meta.lastBackup);
-    preparedBackup = null; toast("Copia guardada"); refreshSheet(); render();
+    preparedBackup = null; toast("Copia guardada"); render();
   } catch (e) { if (e && e.name === "AbortError") toast("No se guardó la copia"); else toast("No se pudo compartir la copia"); }
 }
 async function restoreBackup(file) {
@@ -498,9 +704,11 @@ async function restoreBackup(file) {
   let ni = 0, nl = 0;
   for (const it of d.items) {
     if (!it || typeof it.id !== "string" || items.some((o) => o.id === it.id)) continue;
-    const out = { id: it.id, name: String(it.name || ""), cat: CATS.includes(it.cat) ? it.cat : CATS[0], color: COLORS[it.color] ? it.color : "",
+    const todo = !!it.todo && !CATS.includes(it.cat);
+    const out = { id: it.id, name: String(it.name || ""), cat: CATS.includes(it.cat) ? it.cat : todo ? "" : CATS[0], color: COLORS[it.color] ? it.color : "",
       seasons: asArr(it.seasons || it.season).filter((x) => SEAS.includes(x)), occs: asArr(it.occs || it.occ).filter((x) => OCC.includes(x)),
       desc: String(it.desc || ""), link: String(it.link || ""), arch: !!it.arch, photo: null, createdAt: it.createdAt || Date.now() - ni };
+    if (todo) out.todo = true;
     const b = await toBlob(it.img); if (b) { out.photo = uid("p"); await setPhoto(out.photo, b); }
     await saveItem(out); ni++;
   }
@@ -518,28 +726,30 @@ async function restoreBackup(file) {
 
 /* --- ajustes --- */
 function fmtMB(b) { return b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toFixed(b < 10485760 ? 1 : 0).replace(".", ",") + " MB"; }
-function openAjustes() {
-  let usage = null, preparing = false;
-  const est = async () => { try { if (navigator.storage && navigator.storage.estimate) { usage = await navigator.storage.estimate(); refreshSheet(); } } catch (e) {} };
-  openSheet((s) => {
-    sheetHead(s, "Ajustes", el("span"), btn("btn link", "Listo", closeSheet));
-    const c = el("div", "card"); c.append(el("b", "", "Copia de seguridad"));
+const aj = { usage: null, asked: false, preparing: false };
+function renderAjustes(s) {
+  const refreshSheet = () => { if (ui.tab === "ajustes") render(); };
+  const usage = aj.usage;
+  if (!aj.asked) { aj.asked = true; (async () => { try { if (navigator.storage && navigator.storage.estimate) { aj.usage = await navigator.storage.estimate(); refreshSheet(); } } catch (e) {} })(); }
+  {
+    s.append(header("Ajustes", { text: "Copia de seguridad y espacio" }));
+    const c = el("div", "card"); c.append(el("h2", "", "Copia de seguridad"));
     const last = meta.lastBackup ? new Date(meta.lastBackup) : null;
     c.append(el("span", "small mute", last ? "Última copia: " + last.getDate() + " de " + MES[last.getMonth()] + " de " + last.getFullYear() + "." : "Aún no has guardado ninguna copia."));
     if (preparedBackup) {
       c.append(el("span", "small mute", "Copia lista (" + fmtMB(preparedBackup.size) + "). Elige «Guardar en Archivos» y una carpeta de iCloud Drive."));
       c.append(btn("btn pri big wide", "Guardar copia", shareBackup));
     } else {
-      c.append(btn("btn pri big wide", preparing ? "Preparando…" : "Preparar copia de seguridad", async () => {
-        if (preparing) return; preparing = true; refreshSheet();
+      c.append(btn("btn pri big wide", aj.preparing ? "Preparando…" : "Preparar copia de seguridad", async () => {
+        if (aj.preparing) return; aj.preparing = true; refreshSheet();
         try { preparedBackup = await buildBackup(); } catch (e) { toast("No se pudo preparar la copia."); }
-        preparing = false; refreshSheet();
+        aj.preparing = false; refreshSheet();
       }));
     }
     c.append(btn("btn wide", "Restaurar desde una copia", () => { const f = $("#fileBackup"); f.value = ""; f.onchange = async () => { if (f.files[0]) { toast("Restaurando…"); await restoreBackup(f.files[0]); } }; f.click(); }));
     c.append(el("span", "small mute", "Al restaurar se añaden las prendas, días y looks que falten. No se borra nada."));
     s.append(c);
-    const e = el("div", "card"); e.append(el("b", "", "Espacio en este iPhone"));
+    const e = el("div", "card"); e.append(el("h2", "", "Espacio en este iPhone"));
     if (usage && usage.usage != null) {
       const pct = usage.quota ? Math.max(1, Math.min(100, (usage.usage / usage.quota) * 100)) : 1;
       const bar = el("div", "bar"), fill = el("div"); fill.style.width = pct + "%"; bar.append(fill); e.append(bar);
@@ -549,8 +759,7 @@ function openAjustes() {
     s.append(e);
     s.append(el("div", "small mute", "Tus fotos se guardan solo en este iPhone. Si borras el icono de la pantalla de inicio, se borran también tus datos: haz una copia antes."));
     if (!standalone()) s.append(el("div", "small mute", "Para instalarla: en Safari toca Compartir y luego «Añadir a pantalla de inicio»."));
-  });
-  est();
+  }
 }
 
 /* ---------------- arranque ---------------- */
@@ -572,7 +781,12 @@ async function init() {
   render();
   // si cambia el día con la app abierta, refresca
   let last = todayKey();
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && todayKey() !== last) { last = todayKey(); render(); } });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && todayKey() !== last) { const was = key(ui.week) === key(monday(parseKey(last))); last = todayKey(); if (was) ui.week = monday(new Date()); render(); } });
 }
-if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+if ("serviceWorker" in navigator) {
+  // si llega una versión nueva al abrir la app, recarga una vez para usarla (solo si no hay nada a medio editar)
+  const hadSW = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadSW && !ui.sheet && !$("#crop").classList.contains("open")) location.reload(); });
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
 init();
