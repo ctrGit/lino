@@ -1,9 +1,9 @@
 /* Guarda la app en el teléfono para que abra al instante y funcione sin conexión.
    Cambia VERSION cuando publiques una actualización. */
-const VERSION = "armario-v6";
+const VERSION = "armario-v7";
 const FILES = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest",
   "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
-  "fonts/cormorant.woff2", "fonts/cormorant-italic.woff2", "fonts/jost.woff2"];
+  "fonts/poppins-400.woff2", "fonts/poppins-500.woff2", "fonts/poppins-600.woff2"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
