@@ -196,7 +196,12 @@ a{color:var(--acc)}
 .packtag svg{width:16px;height:16px}
 .wd.bag{position:relative}
 .wd.bag svg{position:absolute;top:3px;right:3px;width:11px;height:11px;stroke-width:2}
-.packday{text-align:center;margin-top:-14px}
+.packline .note{flex:none;padding-right:4px}
+.packout{display:flex;align-items:center;gap:10px;width:100%;min-height:60px;text-align:left;border-bottom:1px solid var(--line)}
+.packout .when{width:48px;flex:none}
+.packout .thumbs{flex:1;min-width:0;padding:4px 0;gap:6px;overflow:hidden}
+.packout .act{color:var(--acc);font-weight:500;font-size:13px;flex:none}
+.icon-btn.step{font-size:22px;line-height:1}
 .packline label{min-width:0;padding:4px 0}
 .packline label>span{min-width:0;overflow-wrap:anywhere}
 .packline input{flex:none}
