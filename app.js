@@ -23,7 +23,7 @@ const STORES = {
   "Otras tiendas": ["Mango", "Uniqlo", "Primark", "Sfera", "El Corte Inglés", "Cortefiel", "Springfield", "Women'secret", "Parfois", "Bimba y Lola", "Adolfo Domínguez", "Scalpers", "Desigual", "Levi's", "Nike", "Adidas", "Decathlon", "Zalando", "ASOS", "Shein", "Vinted"],
 };
 const SEAS = ["Todo el año", "Verano", "Invierno", "Entretiempo"];
-const OCC = ["Diario", "Trabajo", "Deporte", "Evento / fiesta", "Casa"];
+const OCC = ["Diario", "Trabajo", "Deporte", "Evento / fiesta"];
 const COLORS = { "Negro": "#1d1a18", "Blanco": "#fbfaf7", "Gris": "#9a9590", "Beige": "#d6c3a3", "Marrón": "#7a5230", "Azul marino": "#1f2a52", "Azul": "#3f6fb0", "Verde": "#4f6f52", "Rojo": "#b0322b", "Rosa": "#e3a2b3", "Amarillo": "#e8c14a", "Naranja": "#d9792b", "Morado": "#6f4a94", "Estampado": "linear-gradient(45deg,#c0392b,#e8c14a,#3f6fb0)" };
 const MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const DIA = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
@@ -931,7 +931,7 @@ async function init() {
   try { await store.open(); await loadAll(); }
   catch (e) { $("#main").replaceChildren(el("div", "empty", "No se pudo abrir el almacenamiento de este navegador. Si estás en modo privado, ábrela en una pestaña normal.")); return; }
   // normaliza prendas antiguas
-  items.forEach((i) => { i.seasons = asArr(i.seasons); i.occs = asArr(i.occs); i.sub = i.sub || ""; i.store = i.store || ""; });
+  items.forEach((i) => { i.seasons = asArr(i.seasons); i.occs = asArr(i.occs).filter((x) => OCC.includes(x)); i.sub = i.sub || ""; i.store = i.store || ""; });
   if (!meta.firstRun) { meta.firstRun = Date.now(); store.setMeta("firstRun", meta.firstRun); }
   try {
     if (navigator.storage && navigator.storage.persist) {
