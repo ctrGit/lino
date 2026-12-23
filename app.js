@@ -2,8 +2,28 @@
 /* Mi armario · app instalable. Todo se guarda en este dispositivo (IndexedDB). */
 
 const CATS = ["Camisas", "Camisetas y tops", "Sudaderas", "Jerseys y punto", "Pantalones y faldas", "Vestidos y monos", "Abrigos y chaquetas", "Calzado", "Bolsos", "Accesorios"];
+/* Subcategorías de cada categoría (opcionales en cada prenda). */
+const SUBS = {
+  "Camisas": ["Camisa", "Blusa", "Sobrecamisa"],
+  "Camisetas y tops": ["Camiseta", "Top", "Polo", "Body"],
+  "Sudaderas": ["Con capucha", "Sin capucha", "Con cremallera"],
+  "Jerseys y punto": ["Jersey", "Rebeca", "Chaleco"],
+  "Pantalones y faldas": ["Pantalón", "Vaquero", "Falda", "Short", "Legging"],
+  "Vestidos y monos": ["Vestido", "Mono"],
+  "Abrigos y chaquetas": ["Abrigo", "Plumas", "Chaqueta", "Blazer", "Cazadora", "Gabardina"],
+  "Calzado": ["Zapatillas", "Botas", "Sandalias", "Zapatos", "Tacones", "Bailarinas"],
+  "Bolsos": ["Bolso de mano", "Bandolera", "Shopper", "Mochila"],
+  "Accesorios": ["Collar", "Pendientes", "Gafas", "Pañuelo", "Bufanda", "Cinturón", "Gorro"],
+};
+const NOSUB = "Sin subcategoría";
+/* Tiendas de serie. Desde Ajustes se ocultan o se añaden otras (meta.stores). */
+const STORES = {
+  "Inditex": ["Zara", "Massimo Dutti", "Pull&Bear", "Bershka", "Stradivarius", "Oysho", "Lefties"],
+  "Grupo H&M": ["H&M", "COS", "& Other Stories", "ARKET", "Weekday"],
+  "Otras tiendas": ["Mango", "Uniqlo", "Primark", "Sfera", "El Corte Inglés", "Cortefiel", "Springfield", "Women'secret", "Parfois", "Bimba y Lola", "Adolfo Domínguez", "Scalpers", "Desigual", "Levi's", "Nike", "Adidas", "Decathlon", "Zalando", "ASOS", "Shein", "Vinted"],
+};
 const SEAS = ["Todo el año", "Verano", "Invierno", "Entretiempo"];
-const OCC = ["Diario", "Trabajo", "Deporte", "Evento / fiesta", "Casa"];
+const OCC = ["Diario", "Trabajo", "Deporte", "Evento / fiesta"];
 const COLORS = { "Negro": "#1d1a18", "Blanco": "#fbfaf7", "Gris": "#9a9590", "Beige": "#d6c3a3", "Marrón": "#7a5230", "Azul marino": "#1f2a52", "Azul": "#3f6fb0", "Verde": "#4f6f52", "Rojo": "#b0322b", "Rosa": "#e3a2b3", "Amarillo": "#e8c14a", "Naranja": "#d9792b", "Morado": "#6f4a94", "Estampado": "linear-gradient(45deg,#c0392b,#e8c14a,#3f6fb0)" };
 const MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const DIA = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
@@ -65,7 +85,7 @@ const store = {
 
 /* ---------------- estado ---------------- */
 let items = [], days = {}, looks = [], photoURL = {}, meta = {};
-const ui = { tab: "semana", cal: "semana", week: monday(new Date()), month: new Date(), cat: "Todas", fSeas: [], fOcc: [], fCol: [], arch: false, sheet: null };
+const ui = { tab: "semana", cal: "semana", week: monday(new Date()), month: new Date(), day: null, cat: "Todas", sub: "", scroll: {}, fSeas: [], fOcc: [], fCol: [], arch: false, sheet: null };
 
 async function loadAll() {
   const [its, ds, lks, phs, ms] = await Promise.all(["items", "days", "looks", "photos", "meta"].map((n) => store.all(n)));
@@ -136,12 +156,17 @@ function pickPhotos() {
     f.click();
   });
 }
-const itemLabel = (it) => it.name || it.cat || "Por completar";
+const itemLabel = (it) => it.name || it.sub || it.cat || "Por completar";
 function photoBox(id, cls, colorName) {
   const d = el("div", "ph" + (cls ? " " + cls : ""));
   if (id && photoURL[id]) d.style.backgroundImage = "url(" + photoURL[id] + ")";
   else { d.innerHTML = HANGER; if (colorName && COLORS[colorName] && !COLORS[colorName].startsWith("linear")) { d.style.background = COLORS[colorName]; d.style.color = isDark(COLORS[colorName]) ? "#fff" : "var(--ink)"; } }
   return d;
+}
+/* foto entera, sin recortar a la forma de tarjeta */
+function bigPhoto(id, colorName, alt) {
+  if (!id || !photoURL[id]) return photoBox(null, "", colorName);
+  const im = el("img", "bigph"); im.src = photoURL[id]; im.alt = alt || ""; return im;
 }
 function isDark(hex) { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; return r * 0.299 + g * 0.587 + b * 0.114 < 140; }
 
@@ -150,8 +175,93 @@ function render() {
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === ui.tab));
   const m = $("#main"); m.replaceChildren();
   ({ armario: renderArmario, semana: renderSemana, looks: renderLooks, ajustes: renderAjustes })[ui.tab](m);
+  restoreBars();
 }
 function go(tab) { ui.tab = tab; if (tab === "ajustes") aj.asked = false; closeSheet(); render(); window.scrollTo(0, 0); }
+
+/* Barras de botones deslizables: recuerdan su posición cuando se vuelve a dibujar la pantalla. */
+let bars = [];
+function chipBar(list, isOn, onPick, id, cls) {
+  const c = el("div", "chips scroll" + (cls ? " " + cls : ""));
+  list.forEach((v) => c.append(btn("chip" + (isOn(v) ? " on" : ""), v, () => { ui.scroll[id] = c.scrollLeft; onPick(v); })));
+  c.addEventListener("scroll", () => { ui.scroll[id] = c.scrollLeft; }, { passive: true });
+  bars.push([c, id]); return c;
+}
+function restoreBars() {
+  const y = window.scrollY;
+  bars.forEach(([c, id]) => {
+    c.scrollLeft = ui.scroll[id] || 0;
+    // si el botón elegido queda cortado por un borde, lo enseña entero
+    const on = c.querySelector(".on"); if (!on) return;
+    const a = on.getBoundingClientRect(), b = c.getBoundingClientRect();
+    if (a.right > b.right - 20) c.scrollLeft += a.right - b.right + 20; else if (a.left < b.left + 20) c.scrollLeft += a.left - b.left - 20;
+  });
+  bars = []; if (window.scrollY !== y) window.scrollTo(0, y);
+}
+/* Categorías y, al elegir una, sus subcategorías. "st" guarda { cat, sub }. */
+function catBars(parent, st, id, redraw) {
+  parent.append(chipBar(["Todas"].concat(CATS), (c) => st.cat === c, (c) => { if (st.cat !== c) { st.cat = c; st.sub = ""; ui.scroll[id + "-sub"] = 0; } redraw(); }, id));
+  if (st.cat === "Todas") return;
+  const subs = SUBS[st.cat].slice();
+  if (st.sub === NOSUB || (items.some((i) => i.cat === st.cat && i.sub) && items.some((i) => i.cat === st.cat && !i.sub))) subs.push(NOSUB);
+  parent.append(chipBar(subs, (v) => st.sub === v, (v) => { st.sub = st.sub === v ? "" : v; redraw(); }, id + "-sub", "sub"));
+}
+const inCat = (i, st) => st.cat === "Todas" || (i.cat === st.cat && (!st.sub || (st.sub === NOSUB ? !i.sub : i.sub === st.sub)));
+
+/* ---------------- tiendas ---------------- */
+const storePrefs = () => meta.stores || { custom: [], hidden: [] };
+async function saveStores(p) { meta.stores = p; await store.setMeta("stores", p); touch(); await store.setMeta("lastChange", meta.lastChange); }
+const allStores = () => Object.values(STORES).flat().concat(storePrefs().custom);
+/* Añade una tienda (o vuelve a mostrar la que ya existía) y devuelve su nombre. */
+async function addStore(name) {
+  const n = name.trim().replace(/\s+/g, " ").slice(0, 40); if (!n) return "";
+  const p = storePrefs(), had = allStores().find((x) => x.toLowerCase() === n.toLowerCase());
+  await saveStores(had ? { ...p, hidden: p.hidden.filter((x) => x !== had) } : { ...p, custom: p.custom.concat(n) });
+  return had || n;
+}
+/* Selector de tienda para las fichas. "st.adding" muestra el campo para escribir una nueva. */
+function storeField(d, st) {
+  const w = el("div", "col"); w.style.gap = "8px";
+  const sel = el("select"), p = storePrefs(), opt = (box, v, t) => { const o = el("option", "", t || v); o.value = v; box.append(o); };
+  opt(sel, "", "Sin indicar");
+  if (d.store && (!allStores().includes(d.store) || p.hidden.includes(d.store))) opt(sel, d.store);
+  Object.entries({ "Mis tiendas": p.custom, ...STORES }).forEach(([g, list]) => {
+    const vis = list.filter((x) => !p.hidden.includes(x)); if (!vis.length) return;
+    const og = el("optgroup"); og.label = g; vis.forEach((x) => opt(og, x)); sel.append(og);
+  });
+  opt(sel, "+", "+ Añadir otra tienda…");
+  sel.value = st.adding ? "+" : d.store || "";
+  sel.onchange = () => { st.adding = sel.value === "+"; if (!st.adding) d.store = sel.value; refreshSheet(); if (st.adding) { const i = $("#newStore"); if (i) i.focus(); } };
+  const l = el("label", "f", "Tienda"); l.append(sel); w.append(l);
+  if (st.adding) w.append(newStoreRow(async (n) => { d.store = n; st.adding = false; refreshSheet(); }));
+  return w;
+}
+function newStoreRow(done) {
+  const r = el("div", "row newstore"), i = el("input"); i.id = "newStore"; i.placeholder = "Nombre de la tienda"; i.maxLength = 40; i.setAttribute("aria-label", "Nombre de la tienda");
+  const ok = async () => { if (!i.value.trim()) { toast("Escribe el nombre de la tienda."); return; } try { done(await addStore(i.value)); } catch (e) { toast("No se pudo guardar la tienda."); } };
+  i.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); ok(); } };
+  r.append(i, btn("btn pri", "Añadir", ok)); return r;
+}
+function openStores() {
+  openSheet((s) => {
+    sheetHead(s, "Tiendas", el("span"), btn("btn link", "Listo", () => { closeSheet(); render(); }));
+    s.append(el("div", "small mute", "Desmarca las que no uses y dejarán de salir al añadir prendas. Las prendas que ya la tengan la conservan."));
+    s.append(newStoreRow((n) => { refreshSheet(); toast(n + " está en tu lista"); }));
+    const p = storePrefs();
+    Object.entries({ "Mis tiendas": p.custom, ...STORES }).forEach(([g, list]) => {
+      if (!list.length) return;
+      const box = el("div", "storelist"); box.append(el("div", "eyebrow", g));
+      list.forEach((x) => {
+        const r = el("div", "storerow"), l = el("label"), c = el("input"); c.type = "checkbox"; c.checked = !p.hidden.includes(x);
+        c.onchange = async () => { const q = storePrefs(); try { await saveStores({ ...q, hidden: c.checked ? q.hidden.filter((y) => y !== x) : q.hidden.concat(x) }); } catch (e) { toast("No se pudo guardar el cambio."); } refreshSheet(); };
+        l.append(c, el("span", "", x)); r.append(l);
+        if (p.custom.includes(x)) r.append(btn("btn del small", "Quitar", async () => { const q = storePrefs(); await saveStores({ custom: q.custom.filter((y) => y !== x), hidden: q.hidden.filter((y) => y !== x) }); refreshSheet(); }));
+        box.append(r);
+      });
+      s.append(box);
+    });
+  });
+}
 
 function itemsOf(k) { return (days[k] || []).map((id) => items.find((i) => i.id === id)).filter(Boolean); }
 function looksOf(k) { return looks.filter((l) => l.date === k); }
@@ -176,7 +286,7 @@ function backupDue() {
 
 /* ---------------- ARMARIO ---------------- */
 function filtered() {
-  return items.filter((i) => !!i.arch === ui.arch && (ui.cat === "Todas" || i.cat === ui.cat)
+  return items.filter((i) => !!i.arch === ui.arch && inCat(i, ui)
     && (!ui.fSeas.length || i.seasons.includes("Todo el año") || i.seasons.some((s) => ui.fSeas.includes(s)))
     && (!ui.fOcc.length || i.occs.some((o) => ui.fOcc.includes(o)))
     && (!ui.fCol.length || ui.fCol.includes(i.color)));
@@ -185,7 +295,7 @@ function itemCard(it, onclick) {
   const b = btn("item" + (it.arch ? " arch" : "")); b.append(photoBox(it.photo, "", it.color));
   if (it.todo) b.append(el("span", "todo", "Por completar"));
   const t = el("div"); t.append(el("b", "", itemLabel(it)));
-  const meta2 = it.seasons.concat(it.occs).join(" · "); if (meta2) t.append(el("small", "", meta2));
+  const kind = it.sub || it.cat; if (it.name && kind) t.append(el("small", "", kind));
   b.append(t); b.onclick = onclick; return b;
 }
 function renderArmario(m) {
@@ -195,9 +305,7 @@ function renderArmario(m) {
   m.append(header("Armario", { text: ui.arch ? "Prendas archivadas" : active + (active === 1 ? " prenda" : " prendas") }, fb));
   const todo = items.filter((i) => i.todo).length;
   if (todo && !ui.arch) { const b = el("div", "banner"); b.append(el("div", "", todo === 1 ? "Tienes 1 prenda por completar." : "Tienes " + todo + " prendas por completar."), btn("btn pri", "Completar", () => openTodo())); m.append(b); }
-  const ch = el("div", "chips scroll");
-  ["Todas"].concat(CATS).forEach((c) => ch.append(btn("chip" + (ui.cat === c ? " on" : ""), c, () => { ui.cat = c; render(); })));
-  m.append(ch);
+  catBars(m, ui, "arm", render);
   if (n) {
     const r = el("div", "chips"); ui.fSeas.concat(ui.fOcc, ui.fCol).forEach((t) => r.append(el("span", "tag", t)));
     r.append(btn("btn link small", "Quitar filtros", () => { ui.fSeas = []; ui.fOcc = []; ui.fCol = []; render(); })); m.append(r);
@@ -206,7 +314,7 @@ function renderArmario(m) {
   if (!items.length) {
     const e = el("div", "empty"); e.append(el("div", "", "Tu armario está vacío."), el("br"), btn("btn pri", "Añadir tu primera prenda", () => openItem(null)), el("br"), el("br"), btn("btn", "Añadir varias fotos a la vez", importMany)); m.append(e);
   } else if (!list.length) m.append(el("div", "empty", ui.arch ? "No tienes prendas archivadas con estos filtros." : "No hay prendas con estos filtros."));
-  else { const g = el("div", "grid"); list.forEach((it) => g.append(itemCard(it, () => openItem(it)))); m.append(g); }
+  else { const g = el("div", "grid3 closet"); list.forEach((it) => g.append(itemCard(it, () => openView(it)))); m.append(g); }
   if (items.some((i) => i.arch) || ui.arch) { const a = btn("btn text mute", ui.arch ? "Volver al armario activo" : "Ver prendas archivadas", () => { ui.arch = !ui.arch; render(); }); a.style.alignSelf = "center"; a.style.textDecoration = "underline"; m.append(a); }
 }
 
@@ -221,19 +329,38 @@ function banners(m) {
   if (due) { const b = el("div", "banner"); b.append(el("div", "", due), btn("btn pri", "Hacer copia", () => go("ajustes"))); m.append(b); }
 }
 function todayCard() {
-  const tk = todayKey(), c = el("div", "card hero"), mine = itemsOf(tk), lk = looksOf(tk);
-  const top = el("div", "spread"); top.append(el("h2", "", "Tu outfit de hoy"), el("span", "small mute", mine.length ? mine.length + (mine.length > 1 ? " prendas" : " prenda") : "")); c.append(top);
-  if (mine.length || lk.length) {
-    const g = el("div", mine.length + Math.min(lk.length, 1) <= 2 ? "grid" : "grid3");
-    lk.slice(0, 1).forEach((l) => { const b = btn("item"); b.append(photoBox(l.photo), el("small", "", "Tu look")); b.onclick = () => openLook(l); g.append(b); });
-    mine.forEach((it) => { const b = btn("item"); b.append(photoBox(it.photo, "", it.color), el("small", "", itemLabel(it))); b.onclick = () => openItem(it); g.append(b); });
+  const tk = todayKey(), c = el("div", "card hero"), mine = itemsOf(tk), lk = looksOf(tk), has = mine.length || lk.length;
+  const top = el("div", "spread"); top.append(el("h2", "", has ? "Tu outfit de hoy" : "¿Qué te pones hoy?"), btn("btn link", has ? "Cambiar" : "Elegir", () => openDay(tk))); c.append(top);
+  if (has) {
+    const g = el("div", "thumbs");
+    const add = (box, label, fn) => { const b = btn("", null, fn); b.setAttribute("aria-label", label); b.append(box); g.append(b); };
+    lk.forEach((l) => add(photoBox(l.photo, "tiny"), "Tu look", () => openLook(l)));
+    mine.forEach((it) => add(photoBox(it.photo, "tiny", it.color), itemLabel(it), () => openView(it)));
     c.append(g);
-    const r = el("div", "row"); r.append(btn("btn wide", "Cambiar", () => openDay(tk)), btn("btn wide", lk.length ? "Ver look" : "Foto del look", () => lk.length ? openLook(lk[0]) : openLook(null, tk))); c.append(r);
-  } else {
-    c.append(el("div", "mute", "Aún no has elegido qué ponerte hoy."));
-    const r = el("div", "row"); r.append(btn("btn pri wide", "Elegir outfit", () => openDay(tk)), btn("btn wide", "Foto del look", () => openLook(null, tk))); c.append(r);
   }
   return c;
+}
+/* ---------------- DIARIO ----------------
+   Un día en grande. Las flechas solo pasan por días con prendas o look. */
+function doneDays() { return [...new Set(Object.keys(days).concat(looks.map((l) => l.date)))].filter((k) => itemsOf(k).length || looksOf(k).length).sort(); }
+function diaryDay(list) { const want = ui.day || todayKey(); return list.filter((k) => k <= want).pop() || list[0]; }
+function renderDiario(m) {
+  const list = doneDays(), tk = todayKey(), foot = el("div", "row center");
+  if (!list.length) {
+    const e = el("div", "empty"); e.append(el("div", "", "Aún no hay días con outfit."), el("br"), btn("btn pri", "Elegir el outfit de hoy", () => openDay(tk))); m.append(e); return;
+  }
+  const k = diaryDay(list), i = list.indexOf(k), d = parseKey(k), lk = looksOf(k), mine = itemsOf(k);
+  const nav = el("div", "weeknav");
+  const arrow = (t, label, to) => { const b = btn("icon-btn", t, () => { ui.day = to; render(); }); b.setAttribute("aria-label", label); b.disabled = !to; return b; };
+  const rel = { [tk]: "Hoy", [key(addDays(new Date(), -1))]: "Ayer", [key(addDays(new Date(), 1))]: "Mañana" }[k], wd = DIA[d.getDay()];
+  const mid = el("div", "mid"); mid.append(el("h2", "", rel || wd[0].toUpperCase() + wd.slice(1)), el("span", "small mute", (rel ? wd + ", " : "") + longDate(k) + (d.getFullYear() !== new Date().getFullYear() ? " de " + d.getFullYear() : "")));
+  nav.append(arrow("‹", "Día anterior con outfit", list[i - 1]), mid, arrow("›", "Día siguiente con outfit", list[i + 1])); m.append(nav);
+  lk.forEach((l) => { const b = btn("lookbig", null, () => openLook(l)); b.append(bigPhoto(l.photo, "", "Look del " + longDate(k))); if (l.note) b.append(el("span", "small mute", l.note)); m.append(b); });
+  if (mine.length) { const g = el("div", (lk.length || mine.length > 4 ? "grid3" : "grid") + " closet"); mine.forEach((it) => g.append(itemCard(it, () => openView(it)))); m.append(g); }
+  m.append(btn("btn wide", "Editar este día", () => { ui.day = k; openDay(k); }));
+  const latest = list.filter((x) => x <= tk).pop();
+  if (latest && k !== latest) foot.append(btn("btn", list.includes(tk) ? "Volver a hoy" : "Volver al último", () => { ui.day = null; render(); }));
+  foot.append(dateJump()); m.append(foot);
 }
 function weekTitle(mon) {
   const diff = Math.round((mon - monday(new Date())) / (7 * 864e5));
@@ -245,7 +372,7 @@ function weekRange(mon) {
 }
 function goToDate(k) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) return;
-  const d = parseKey(k); ui.week = monday(d); ui.month = new Date(d.getFullYear(), d.getMonth(), 1); render(); openDay(k);
+  const d = parseKey(k); ui.week = monday(d); ui.month = new Date(d.getFullYear(), d.getMonth(), 1); ui.day = k; render(); openDay(k);
 }
 function dateJump() {
   const wrap = el("label", "btn datejump"); wrap.append(document.createTextNode("Ir a una fecha"));
@@ -253,12 +380,13 @@ function dateJump() {
   i.onchange = () => goToDate(i.value); wrap.append(i); return wrap;
 }
 function renderSemana(m) {
-  const seg = el("div", "seg");
-  seg.append(btn(ui.cal === "semana" ? "on" : "", "Semana", () => { ui.cal = "semana"; render(); }), btn(ui.cal === "mes" ? "on" : "", "Mes", () => { ui.cal = "mes"; render(); }));
-  const now = new Date(), tk = todayKey();
-  m.append(header(ui.cal === "semana" ? "Semana" : "Mes", { eyebrow: DIA[now.getDay()] + ", " + now.getDate() + " de " + MES[now.getMonth()] }, seg));
+  const now = new Date(), tk = todayKey(), names = { diario: "Diario", semana: "Semana", mes: "Mes" };
+  const seg = el("div", "seg full");
+  Object.keys(names).forEach((c) => seg.append(btn(ui.cal === c ? "on" : "", names[c], () => { ui.cal = c; render(); })));
+  m.append(header(names[ui.cal], { eyebrow: DIA[now.getDay()] + ", " + now.getDate() + " de " + MES[now.getMonth()] }), seg);
   banners(m);
-  if (ui.cal === "semana") {
+  if (ui.cal === "diario") renderDiario(m);
+  else if (ui.cal === "semana") {
     m.append(todayCard());
     const mon = ui.week, isThis = key(mon) === key(monday(now));
     const nav = el("div", "weeknav");
@@ -317,8 +445,8 @@ function renderLooks(m) {
 }
 
 /* ---------------- hojas (sheets) ---------------- */
-function openSheet(build) { ui.sheet = build; const s = $("#sheet"); s.replaceChildren(el("div", "grab")); build(s); $("#overlay").classList.add("open"); s.scrollTop = 0; document.body.style.overflow = "hidden"; }
-function refreshSheet() { if (!ui.sheet) return; const s = $("#sheet"), top = s.scrollTop; s.replaceChildren(el("div", "grab")); ui.sheet(s); s.scrollTop = top; }
+function openSheet(build) { ui.sheet = build; const s = $("#sheet"); s.replaceChildren(el("div", "grab")); build(s); $("#overlay").classList.add("open"); restoreBars(); s.scrollTop = 0; document.body.style.overflow = "hidden"; }
+function refreshSheet() { if (!ui.sheet) return; const s = $("#sheet"), top = s.scrollTop; s.replaceChildren(el("div", "grab")); ui.sheet(s); restoreBars(); s.scrollTop = top; }
 function closeSheet() { ui.sheet = null; $("#overlay").classList.remove("open"); document.body.style.overflow = ""; }
 $("#overlay").addEventListener("click", (e) => { if (e.target.id === "overlay") closeSheet(); });
 function sheetHead(s, title, left, right) { const h = el("div", "sheethead"); h.append(left || el("span"), el("h2", "", title), right || el("span")); s.append(h); }
@@ -362,10 +490,26 @@ async function commitPhoto(ph, shared) {
   return id;
 }
 
-/* --- ficha de prenda --- */
-function openItem(it) {
-  const d = it ? { ...it, seasons: [...it.seasons], occs: [...it.occs] } : { id: null, name: "", cat: ui.cat !== "Todas" ? ui.cat : CATS[0], color: "", seasons: [], occs: [], desc: "", link: "", arch: false, photo: null };
-  const ph = newPhotoState(d.photo, d.orig);
+/* --- ver prenda: foto grande, nombre y datos --- */
+function openView(it) {
+  if (it.todo) { openItem(it); return; } // sin datos todavía: directa a completarla
+  openSheet((s) => {
+    sheetHead(s, "", btn("btn text mute", "Cerrar", closeSheet), btn("btn link", "Editar", () => openItem(it, true)));
+    s.append(bigPhoto(it.photo, it.color, itemLabel(it)));
+    const t = el("div", "viewname"); t.append(el("h2", "", itemLabel(it)), el("span", "mute", it.cat + (it.sub ? " · " + it.sub : ""))); s.append(t);
+    const rows = el("dl", "facts"), row = (k, v) => { if (v) { const r = el("div"); r.append(el("dt", "", k), el("dd", "", v)); rows.append(r); } };
+    row("Tienda", it.store); row("Color", it.color); row("Temporada", it.seasons.join(", ")); row("Ocasión", it.occs.join(", ")); row("Descripción", it.desc);
+    if (it.arch) row("Estado", "Archivada");
+    if (rows.children.length) s.append(rows);
+    if (/^https?:\/\//.test(it.link)) { const a = el("a", "small", "Ver en tienda"); a.href = it.link; a.target = "_blank"; a.rel = "noopener"; a.style.alignSelf = "center"; s.append(a); }
+    s.append(btn("btn pri big wide", "Editar", () => openItem(it, true)));
+  });
+}
+
+/* --- ficha de prenda (añadir y editar) --- */
+function openItem(it, fromView) {
+  const d = it ? { ...it, seasons: [...it.seasons], occs: [...it.occs] } : { id: null, name: "", cat: ui.cat !== "Todas" ? ui.cat : CATS[0], sub: ui.cat !== "Todas" && ui.sub !== NOSUB ? ui.sub : "", store: "", color: "", seasons: [], occs: [], desc: "", link: "", arch: false, photo: null };
+  const ph = newPhotoState(d.photo, d.orig), st = { adding: false };
   let confirm = false, busy = false;
   const save = async () => {
     if (busy) return;
@@ -373,7 +517,7 @@ function openItem(it) {
     if (!d.cat) { toast("Elige una categoría."); return; }
     busy = true;
     try {
-      const out = { id: d.id || uid("i"), name: d.name.trim(), cat: d.cat, color: d.color, seasons: d.seasons, occs: d.occs, desc: d.desc.trim(), link: d.link.trim(), arch: !!d.arch, photo: d.photo, createdAt: d.createdAt || Date.now() };
+      const out = { id: d.id || uid("i"), name: d.name.trim(), cat: d.cat, sub: d.sub || "", store: d.store || "", color: d.color, seasons: d.seasons, occs: d.occs, desc: d.desc.trim(), link: d.link.trim(), arch: !!d.arch, photo: d.photo, createdAt: d.createdAt || Date.now() };
       out.photo = await commitPhoto(ph);
       await saveItem(out); if (d.orig) await removePhoto(d.orig);
       closeSheet(); render(); toast(it ? (it.todo ? "Prenda completada" : "Prenda guardada") : "Prenda añadida");
@@ -381,14 +525,15 @@ function openItem(it) {
     busy = false;
   };
   openSheet((s) => {
-    sheetHead(s, it ? (it.todo ? "Completar prenda" : "Editar prenda") : "Nueva prenda", btn("btn text mute", "Cancelar", closeSheet), btn("btn link", "Guardar", save));
+    sheetHead(s, it ? (it.todo ? "Completar prenda" : "Editar prenda") : "Nueva prenda", btn("btn text mute", "Cancelar", () => fromView ? openView(it) : closeSheet()), btn("btn link", "Guardar", save));
     s.append(photoEditor(ph, ITEM_PX, d.color, "Haz la foto o elígela de tu galería. Las prendas sin fondo se guardan sobre fondo claro."));
     const name = el("input"); name.value = d.name; name.placeholder = "Camisa de lino blanca"; name.oninput = () => (d.name = name.value);
     const ln = el("label", "f", "Nombre"); ln.append(name); s.append(ln);
     const two = el("div", "two");
-    const cat = el("select"); if (!d.cat) { const o = el("option", "", "Elige…"); o.value = ""; o.disabled = true; cat.append(o); } CATS.forEach((c) => { const o = el("option", "", c); o.value = c; cat.append(o); }); cat.value = d.cat; cat.onchange = () => (d.cat = cat.value);
+    const cat = el("select"); if (!d.cat) { const o = el("option", "", "Elige…"); o.value = ""; o.disabled = true; cat.append(o); } CATS.forEach((c) => { const o = el("option", "", c); o.value = c; cat.append(o); }); cat.value = d.cat; cat.onchange = () => { d.cat = cat.value; d.sub = ""; refreshSheet(); };
     const col = el("select"); const o0 = el("option", "", "Sin indicar"); o0.value = ""; col.append(o0); Object.keys(COLORS).forEach((c) => { const o = el("option", "", c); o.value = c; col.append(o); }); col.value = d.color || ""; col.onchange = () => (d.color = col.value);
     const lc = el("label", "f", "Categoría"); lc.append(cat); const lco = el("label", "f", "Color"); lco.append(col); two.append(lc, lco); s.append(two);
+    subField(s, d); s.append(storeField(d, st));
     const sc = el("div", "col"); sc.style.gap = "6px"; sc.append(el("span", "small mute", "Temporada (puedes marcar varias)"), multiChips(SEAS, d.seasons, (v) => { d.seasons = tog(d.seasons, v); refreshSheet(); })); s.append(sc);
     const oc = el("div", "col"); oc.style.gap = "6px"; oc.append(el("span", "small mute", "Ocasión (puedes marcar varias)"), multiChips(OCC, d.occs, (v) => { d.occs = tog(d.occs, v); refreshSheet(); })); s.append(oc);
     const ds = el("textarea"); ds.value = d.desc; ds.placeholder = "Tejido, marca, talla, cómo te queda…"; ds.oninput = () => (d.desc = ds.value);
@@ -410,6 +555,12 @@ function openItem(it) {
       s.append(z);
     }
   });
+}
+
+function subField(s, d) {
+  if (!SUBS[d.cat]) return;
+  const c = el("div", "col"); c.style.gap = "6px";
+  c.append(el("span", "small mute", "Subcategoría"), multiChips(SUBS[d.cat], [d.sub], (v) => { d.sub = d.sub === v ? "" : v; refreshSheet(); })); s.append(c);
 }
 
 /* --- filtros --- */
@@ -441,7 +592,7 @@ function openAdd() {
 
 /* --- día del calendario --- */
 function openDay(k) {
-  let mode = "view", dcat = "Todas", sel = new Set((days[k] || []).filter((id) => items.some((i) => i.id === id)));
+  let mode = "view", dst = { cat: "Todas", sub: "" }, sel = new Set((days[k] || []).filter((id) => items.some((i) => i.id === id)));
   const d = parseKey(k), title = (k === todayKey() ? "Hoy, " : "") + DIA[d.getDay()] + " " + d.getDate() + " de " + MES[d.getMonth()];
   const persist = async () => { await saveDay(k, [...sel]); render(); };
   openSheet((s) => {
@@ -455,14 +606,14 @@ function openDay(k) {
         mine.forEach((it) => { const w = el("div", "item"); w.append(photoBox(it.photo, "", it.color), el("small", "", itemLabel(it)), btn("btn text small mute", "Quitar", async () => { sel.delete(it.id); await persist(); refreshSheet(); })); g.append(w); });
         s.append(g);
       } else if (!lk.length) s.append(el("div", "mute", "Este día está vacío. ¿Qué te pones?"));
-      const r = el("div", "row"); r.append(btn("btn pri wide", "+ Prendas", () => { mode = "pick"; refreshSheet(); }), btn("btn wide", "+ Look guardado", () => { mode = "looks"; refreshSheet(); })); s.append(r);
+      const r = el("div", "row"); r.append(btn("btn pri wide", "+ Prendas", () => { mode = "pick"; ui.scroll.day = 0; refreshSheet(); }), btn("btn wide", "+ Look guardado", () => { mode = "looks"; refreshSheet(); })); s.append(r);
       s.append(btn("btn wide", "Subir foto del look de este día", () => openLook(null, k)));
       if (mine.length) s.append(btn("btn del", "Quitar todas las prendas", async () => { sel.clear(); await persist(); refreshSheet(); }));
     } else if (mode === "pick") {
       sheetHead(s, "Elige prendas", el("span"), btn("btn link", "Hecho", async () => { await persist(); mode = "view"; refreshSheet(); }));
       s.append(el("div", "small mute", sel.size ? sel.size + (sel.size > 1 ? " prendas seleccionadas" : " prenda seleccionada") : "Toca las prendas que te pones este día."));
-      const ch = el("div", "chips scroll"); ["Todas"].concat(CATS).forEach((c) => ch.append(btn("chip" + (dcat === c ? " on" : ""), c, () => { dcat = c; refreshSheet(); }))); s.append(ch);
-      const list = items.filter((i) => (!i.arch || sel.has(i.id)) && (dcat === "Todas" || i.cat === dcat));
+      catBars(s, dst, "day", refreshSheet);
+      const list = items.filter((i) => (!i.arch || sel.has(i.id)) && inCat(i, dst));
       if (!list.length) s.append(el("div", "empty", items.length ? "No hay prendas en esta categoría." : "Primero añade prendas a tu armario."));
       else {
         const g = el("div", "grid3");
@@ -540,7 +691,7 @@ async function importMany() {
     try { im = await loadImage(files[i]); } catch (e) { st.fail++; refreshSheet(); continue; }
     try {
       const small = await toJpeg(im, ITEM_PX), big = await toJpeg(im, ORIG_PX);
-      const it = { id: uid("i"), name: "", cat: "", color: "", seasons: [], occs: [], desc: "", link: "", arch: false, photo: uid("p"), orig: uid("p"), todo: true, createdAt: base + i };
+      const it = { id: uid("i"), name: "", cat: "", sub: "", store: "", color: "", seasons: [], occs: [], desc: "", link: "", arch: false, photo: uid("p"), orig: uid("p"), todo: true, createdAt: base + i };
       await setPhoto(it.photo, small); await setPhoto(it.orig, big); await saveItem(it); st.done++;
     } catch (e) { st.fail++; toast("No queda espacio para más fotos."); break; }
     refreshSheet();
@@ -554,11 +705,12 @@ async function importMany() {
 function openTodo() {
   const queue = () => items.filter((i) => i.todo).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   const skipped = new Set();
+  const st = { adding: false };
   let it = null, d = null, ph = null, confirm = false, busy = false, saved = 0;
   const load = () => {
     const q = queue().filter((i) => !skipped.has(i.id));
     if (!q.length) { closeSheet(); render(); if (saved) toast(saved === 1 ? "1 prenda completada" : saved + " prendas completadas"); return false; }
-    it = q[0]; d = { ...it, seasons: [...it.seasons], occs: [...it.occs] }; ph = newPhotoState(it.photo, it.orig); confirm = false; return true;
+    it = q[0]; d = { ...it, seasons: [...it.seasons], occs: [...it.occs] }; ph = newPhotoState(it.photo, it.orig); confirm = false; st.adding = false; return true;
   };
   const next = () => { if (load()) { refreshSheet(); $("#sheet").scrollTop = 0; } };
   const save = async () => {
@@ -566,7 +718,7 @@ function openTodo() {
     if (!d.cat) { toast("Elige una categoría."); return; }
     busy = true;
     try {
-      const out = { id: it.id, name: d.name.trim(), cat: d.cat, color: d.color, seasons: d.seasons, occs: d.occs, desc: d.desc || "", link: d.link || "", arch: false, photo: it.photo, createdAt: it.createdAt };
+      const out = { id: it.id, name: d.name.trim(), cat: d.cat, sub: d.sub || "", store: d.store || "", color: d.color, seasons: d.seasons, occs: d.occs, desc: d.desc || "", link: d.link || "", arch: false, photo: it.photo, createdAt: it.createdAt };
       out.photo = await commitPhoto(ph);
       await saveItem(out); if (it.orig) await removePhoto(it.orig);
       saved++; render(); next();
@@ -579,7 +731,8 @@ function openTodo() {
     sheetHead(s, "Completar prendas", btn("btn text mute", "Cerrar", () => { closeSheet(); render(); }), el("span", "small mute", "Quedan " + left));
     s.append(photoEditor(ph, ITEM_PX, d.color));
     const label = (t) => el("span", "small mute", t);
-    const cc = el("div", "col"); cc.style.gap = "6px"; cc.append(label("Categoría"), multiChips(CATS, [d.cat], (v) => { d.cat = v; refreshSheet(); })); s.append(cc);
+    const cc = el("div", "col"); cc.style.gap = "6px"; cc.append(label("Categoría"), multiChips(CATS, [d.cat], (v) => { if (d.cat !== v) { d.cat = v; d.sub = ""; } refreshSheet(); })); s.append(cc);
+    subField(s, d); s.append(storeField(d, st));
     const co = el("div", "col"); co.style.gap = "6px"; co.append(label("Color"), multiChips(Object.keys(COLORS), [d.color], (v) => { d.color = d.color === v ? "" : v; refreshSheet(); }, true)); s.append(co);
     const sc = el("div", "col"); sc.style.gap = "6px"; sc.append(label("Temporada"), multiChips(SEAS, d.seasons, (v) => { d.seasons = tog(d.seasons, v); refreshSheet(); })); s.append(sc);
     const oc = el("div", "col"); oc.style.gap = "6px"; oc.append(label("Ocasión"), multiChips(OCC, d.occs, (v) => { d.occs = tog(d.occs, v); refreshSheet(); })); s.append(oc);
@@ -682,7 +835,7 @@ async function buildBackup() {
   const data = {
     v: 3, app: "mi-armario", exportedAt: new Date().toISOString(),
     items: items.map(({ orig, ...i }) => ({ ...i, img: i.photo ? map[i.photo] || "" : "" })),
-    days, looks: looks.map((l) => ({ ...l, img: l.photo ? map[l.photo] || "" : "" })),
+    stores: storePrefs(), days, looks: looks.map((l) => ({ ...l, img: l.photo ? map[l.photo] || "" : "" })),
   };
   const name = "mi-armario-" + todayKey() + ".json";
   return new File([JSON.stringify(data)], name, { type: "application/json" });
@@ -708,9 +861,15 @@ async function restoreBackup(file) {
     const out = { id: it.id, name: String(it.name || ""), cat: CATS.includes(it.cat) ? it.cat : todo ? "" : CATS[0], color: COLORS[it.color] ? it.color : "",
       seasons: asArr(it.seasons || it.season).filter((x) => SEAS.includes(x)), occs: asArr(it.occs || it.occ).filter((x) => OCC.includes(x)),
       desc: String(it.desc || ""), link: String(it.link || ""), arch: !!it.arch, photo: null, createdAt: it.createdAt || Date.now() - ni };
+    out.sub = (SUBS[out.cat] || []).includes(it.sub) ? it.sub : ""; out.store = typeof it.store === "string" ? it.store.slice(0, 40) : "";
     if (todo) out.todo = true;
     const b = await toBlob(it.img); if (b) { out.photo = uid("p"); await setPhoto(out.photo, b); }
     await saveItem(out); ni++;
+  }
+  if (d.stores) {
+    const mine = storePrefs(), known = allStores().map((x) => x.toLowerCase()), extra = [];
+    asArr(d.stores.custom).forEach((x) => { const n = x.slice(0, 40); if (!known.includes(n.toLowerCase())) { known.push(n.toLowerCase()); extra.push(n); } });
+    await saveStores({ custom: mine.custom.concat(extra), hidden: meta.stores ? mine.hidden : asArr(d.stores.hidden) });
   }
   for (const k of Object.keys(d.days || {})) if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(d.days[k]) && !days[k]) await saveDay(k, d.days[k].filter((x) => typeof x === "string"));
   for (const l of d.looks || []) {
@@ -732,7 +891,7 @@ function renderAjustes(s) {
   const usage = aj.usage;
   if (!aj.asked) { aj.asked = true; (async () => { try { if (navigator.storage && navigator.storage.estimate) { aj.usage = await navigator.storage.estimate(); refreshSheet(); } } catch (e) {} })(); }
   {
-    s.append(header("Ajustes", { text: "Copia de seguridad y espacio" }));
+    s.append(header("Ajustes", { text: "Copia de seguridad, tiendas y espacio" }));
     const c = el("div", "card"); c.append(el("h2", "", "Copia de seguridad"));
     const last = meta.lastBackup ? new Date(meta.lastBackup) : null;
     c.append(el("span", "small mute", last ? "Última copia: " + last.getDate() + " de " + MES[last.getMonth()] + " de " + last.getFullYear() + "." : "Aún no has guardado ninguna copia."));
@@ -749,6 +908,8 @@ function renderAjustes(s) {
     c.append(btn("btn wide", "Restaurar desde una copia", () => { const f = $("#fileBackup"); f.value = ""; f.onchange = async () => { if (f.files[0]) { toast("Restaurando…"); await restoreBackup(f.files[0]); } }; f.click(); }));
     c.append(el("span", "small mute", "Al restaurar se añaden las prendas, días y looks que falten. No se borra nada."));
     s.append(c);
+    const tn = allStores().length, hid = storePrefs().hidden.length, tc = el("div", "card");
+    tc.append(el("h2", "", "Tiendas"), el("span", "small mute", (tn - hid) + " tiendas en tu lista" + (hid ? " · " + hid + (hid === 1 ? " oculta" : " ocultas") : "")), btn("btn wide", "Añadir u ocultar tiendas", openStores)); s.append(tc);
     const e = el("div", "card"); e.append(el("h2", "", "Espacio en este iPhone"));
     if (usage && usage.usage != null) {
       const pct = usage.quota ? Math.max(1, Math.min(100, (usage.usage / usage.quota) * 100)) : 1;
@@ -770,7 +931,7 @@ async function init() {
   try { await store.open(); await loadAll(); }
   catch (e) { $("#main").replaceChildren(el("div", "empty", "No se pudo abrir el almacenamiento de este navegador. Si estás en modo privado, ábrela en una pestaña normal.")); return; }
   // normaliza prendas antiguas
-  items.forEach((i) => { i.seasons = asArr(i.seasons); i.occs = asArr(i.occs); });
+  items.forEach((i) => { i.seasons = asArr(i.seasons); i.occs = asArr(i.occs).filter((x) => OCC.includes(x)); i.sub = i.sub || ""; i.store = i.store || ""; });
   if (!meta.firstRun) { meta.firstRun = Date.now(); store.setMeta("firstRun", meta.firstRun); }
   try {
     if (navigator.storage && navigator.storage.persist) {
