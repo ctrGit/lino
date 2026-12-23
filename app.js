@@ -784,7 +784,7 @@ function openLook(l, date) {
     busy = false;
   };
   openSheet((s) => {
-    sheetHead(s, l ? "Look del " + longDate(d.date) : "Nuevo look", btn("btn text mute", "Cancelar", closeSheet), btn("btn link", "Guardar", save));
+    sheetHead(s, l ? "Look del " + parseKey(d.date).getDate() + " " + MES3[parseKey(d.date).getMonth()] : "Nuevo look", btn("btn text mute", "Cancelar", closeSheet), btn("btn link", "Guardar", save));
     s.append(photoEditor(ph, LOOK_PX));
     const dt = el("input"); dt.type = "date"; dt.value = d.date; dt.onchange = () => (d.date = dt.value);
     const ldt = el("label", "f", "Día"); ldt.append(dt); s.append(ldt);
