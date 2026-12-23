@@ -22,7 +22,7 @@ const STORES = {
   "Grupo H&M": ["H&M", "COS", "& Other Stories", "ARKET", "Weekday"],
   "Otras tiendas": ["Mango", "Uniqlo", "Primark", "Sfera", "El Corte Inglés", "Cortefiel", "Springfield", "Women'secret", "Parfois", "Bimba y Lola", "Adolfo Domínguez", "Scalpers", "Desigual", "Levi's", "Nike", "Adidas", "Decathlon", "Zalando", "ASOS", "Shein", "Vinted"],
 };
-const SEAS = ["Todo el año", "Verano", "Invierno", "Entretiempo"];
+const SEAS = ["Verano", "Invierno", "Entretiempo"];
 const OCC = ["Diario", "Trabajo", "Deporte", "Evento / fiesta"];
 const COLORS = { "Negro": "#1d1a18", "Blanco": "#fbfaf7", "Gris": "#9a9590", "Beige": "#d6c3a3", "Marrón": "#7a5230", "Azul marino": "#1f2a52", "Azul": "#3f6fb0", "Verde": "#4f6f52", "Rojo": "#b0322b", "Rosa": "#e3a2b3", "Amarillo": "#e8c14a", "Naranja": "#d9792b", "Morado": "#6f4a94", "Estampado": "linear-gradient(45deg,#c0392b,#e8c14a,#3f6fb0)" };
 const MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -47,6 +47,8 @@ const monday = (d) => addDays(d, -((d.getDay() + 6) % 7));
 const longDate = (k) => { const d = parseKey(k); return d.getDate() + " de " + MES[d.getMonth()]; };
 const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const asArr = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string" && x) : (typeof v === "string" && v ? [v] : []);
+/* Las prendas y copias antiguas podían tener «Todo el año»: equivale a todas las temporadas. */
+const toSeasons = (v) => { const a = asArr(v); return a.includes("Todo el año") ? SEAS.slice() : SEAS.filter((x) => a.includes(x)); };
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600); }
 
 /* ---------------- almacenamiento (IndexedDB) ----------------
@@ -287,7 +289,7 @@ function backupDue() {
 /* ---------------- ARMARIO ---------------- */
 function filtered() {
   return items.filter((i) => !!i.arch === ui.arch && inCat(i, ui)
-    && (!ui.fSeas.length || i.seasons.includes("Todo el año") || i.seasons.some((s) => ui.fSeas.includes(s)))
+    && (!ui.fSeas.length || i.seasons.some((s) => ui.fSeas.includes(s)))
     && (!ui.fOcc.length || i.occs.some((o) => ui.fOcc.includes(o)))
     && (!ui.fCol.length || ui.fCol.includes(i.color)));
 }
@@ -534,7 +536,7 @@ function openItem(it, fromView) {
     const col = el("select"); const o0 = el("option", "", "Sin indicar"); o0.value = ""; col.append(o0); Object.keys(COLORS).forEach((c) => { const o = el("option", "", c); o.value = c; col.append(o); }); col.value = d.color || ""; col.onchange = () => (d.color = col.value);
     const lc = el("label", "f", "Categoría"); lc.append(cat); const lco = el("label", "f", "Color"); lco.append(col); two.append(lc, lco); s.append(two);
     subField(s, d); s.append(storeField(d, st));
-    const sc = el("div", "col"); sc.style.gap = "6px"; sc.append(el("span", "small mute", "Temporada (puedes marcar varias)"), multiChips(SEAS, d.seasons, (v) => { d.seasons = tog(d.seasons, v); refreshSheet(); })); s.append(sc);
+    const sc = el("div", "col"); sc.style.gap = "6px"; sc.append(el("span", "small mute", "Temporada (márcalas todas si es para todo el año)"), multiChips(SEAS, d.seasons, (v) => { d.seasons = tog(d.seasons, v); refreshSheet(); })); s.append(sc);
     const oc = el("div", "col"); oc.style.gap = "6px"; oc.append(el("span", "small mute", "Ocasión (puedes marcar varias)"), multiChips(OCC, d.occs, (v) => { d.occs = tog(d.occs, v); refreshSheet(); })); s.append(oc);
     const ds = el("textarea"); ds.value = d.desc; ds.placeholder = "Tejido, marca, talla, cómo te queda…"; ds.oninput = () => (d.desc = ds.value);
     const ld = el("label", "f", "Descripción"); ld.append(ds); s.append(ld);
@@ -570,7 +572,7 @@ function openFiltros() {
     const a = el("div", "col"); a.style.gap = "6px"; a.append(el("span", "small mute", "Temporada"), multiChips(SEAS, ui.fSeas, (v) => { ui.fSeas = tog(ui.fSeas, v); refreshSheet(); render(); }));
     const b = el("div", "col"); b.style.gap = "6px"; b.append(el("span", "small mute", "Ocasión"), multiChips(OCC, ui.fOcc, (v) => { ui.fOcc = tog(ui.fOcc, v); refreshSheet(); render(); }));
     const c = el("div", "col"); c.style.gap = "6px"; c.append(el("span", "small mute", "Color"), multiChips(Object.keys(COLORS), ui.fCol, (v) => { ui.fCol = tog(ui.fCol, v); refreshSheet(); render(); }, true));
-    s.append(a, b, c, el("div", "small mute", "Las prendas de «Todo el año» aparecen con cualquier temporada."));
+    s.append(a, b, c, el("div", "small mute", "Si marcas varias temporadas, salen las prendas de cualquiera de ellas."));
     const n = filtered().length;
     s.append(btn("btn pri big wide", "Ver " + n + (n === 1 ? " prenda" : " prendas"), () => { closeSheet(); render(); }));
   });
@@ -734,7 +736,7 @@ function openTodo() {
     const cc = el("div", "col"); cc.style.gap = "6px"; cc.append(label("Categoría"), multiChips(CATS, [d.cat], (v) => { if (d.cat !== v) { d.cat = v; d.sub = ""; } refreshSheet(); })); s.append(cc);
     subField(s, d); s.append(storeField(d, st));
     const co = el("div", "col"); co.style.gap = "6px"; co.append(label("Color"), multiChips(Object.keys(COLORS), [d.color], (v) => { d.color = d.color === v ? "" : v; refreshSheet(); }, true)); s.append(co);
-    const sc = el("div", "col"); sc.style.gap = "6px"; sc.append(label("Temporada"), multiChips(SEAS, d.seasons, (v) => { d.seasons = tog(d.seasons, v); refreshSheet(); })); s.append(sc);
+    const sc = el("div", "col"); sc.style.gap = "6px"; sc.append(label("Temporada (márcalas todas si es para todo el año)"), multiChips(SEAS, d.seasons, (v) => { d.seasons = tog(d.seasons, v); refreshSheet(); })); s.append(sc);
     const oc = el("div", "col"); oc.style.gap = "6px"; oc.append(label("Ocasión"), multiChips(OCC, d.occs, (v) => { d.occs = tog(d.occs, v); refreshSheet(); })); s.append(oc);
     const name = el("input"); name.value = d.name; name.placeholder = "Opcional: sudadera gris de capucha"; name.oninput = () => (d.name = name.value);
     const ln = el("label", "f", "Nombre"); ln.append(name); s.append(ln);
@@ -859,7 +861,7 @@ async function restoreBackup(file) {
     if (!it || typeof it.id !== "string" || items.some((o) => o.id === it.id)) continue;
     const todo = !!it.todo && !CATS.includes(it.cat);
     const out = { id: it.id, name: String(it.name || ""), cat: CATS.includes(it.cat) ? it.cat : todo ? "" : CATS[0], color: COLORS[it.color] ? it.color : "",
-      seasons: asArr(it.seasons || it.season).filter((x) => SEAS.includes(x)), occs: asArr(it.occs || it.occ).filter((x) => OCC.includes(x)),
+      seasons: toSeasons(it.seasons || it.season), occs: asArr(it.occs || it.occ).filter((x) => OCC.includes(x)),
       desc: String(it.desc || ""), link: String(it.link || ""), arch: !!it.arch, photo: null, createdAt: it.createdAt || Date.now() - ni };
     out.sub = (SUBS[out.cat] || []).includes(it.sub) ? it.sub : ""; out.store = typeof it.store === "string" ? it.store.slice(0, 40) : "";
     if (todo) out.todo = true;
@@ -931,7 +933,7 @@ async function init() {
   try { await store.open(); await loadAll(); }
   catch (e) { $("#main").replaceChildren(el("div", "empty", "No se pudo abrir el almacenamiento de este navegador. Si estás en modo privado, ábrela en una pestaña normal.")); return; }
   // normaliza prendas antiguas
-  items.forEach((i) => { i.seasons = asArr(i.seasons); i.occs = asArr(i.occs).filter((x) => OCC.includes(x)); i.sub = i.sub || ""; i.store = i.store || ""; });
+  items.forEach((i) => { i.seasons = toSeasons(i.seasons); i.occs = asArr(i.occs).filter((x) => OCC.includes(x)); i.sub = i.sub || ""; i.store = i.store || ""; });
   if (!meta.firstRun) { meta.firstRun = Date.now(); store.setMeta("firstRun", meta.firstRun); }
   try {
     if (navigator.storage && navigator.storage.persist) {
