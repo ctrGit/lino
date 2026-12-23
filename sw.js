@@ -1,6 +1,6 @@
 /* Guarda la app en el teléfono para que abra al instante y funcione sin conexión.
    Cambia VERSION cuando publiques una actualización. */
-const VERSION = "armario-v4";
+const VERSION = "armario-v5";
 const FILES = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest",
   "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
   "fonts/cormorant.woff2", "fonts/cormorant-italic.woff2", "fonts/jost.woff2"];

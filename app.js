@@ -23,7 +23,7 @@ const STORES = {
   "Otras tiendas": ["Mango", "Uniqlo", "Primark", "Sfera", "El Corte Inglés", "Cortefiel", "Springfield", "Women'secret", "Parfois", "Bimba y Lola", "Adolfo Domínguez", "Scalpers", "Desigual", "Levi's", "Nike", "Adidas", "Decathlon", "Zalando", "ASOS", "Shein", "Vinted"],
 };
 const SEAS = ["Verano", "Invierno", "Entretiempo"];
-const OCC = ["Diario", "Trabajo", "Deporte", "Evento / fiesta"];
+const OCC = ["Diario", "Trabajo", "Deporte", "Evento"];
 const COLORS = { "Negro": "#1d1a18", "Blanco": "#fbfaf7", "Gris": "#9a9590", "Beige": "#d6c3a3", "Marrón": "#7a5230", "Azul marino": "#1f2a52", "Azul": "#3f6fb0", "Verde": "#4f6f52", "Rojo": "#b0322b", "Rosa": "#e3a2b3", "Amarillo": "#e8c14a", "Naranja": "#d9792b", "Morado": "#6f4a94", "Estampado": "linear-gradient(45deg,#c0392b,#e8c14a,#3f6fb0)" };
 const MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const DIA = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
@@ -49,6 +49,8 @@ const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slic
 const asArr = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string" && x) : (typeof v === "string" && v ? [v] : []);
 /* Las prendas y copias antiguas podían tener «Todo el año»: equivale a todas las temporadas. */
 const toSeasons = (v) => { const a = asArr(v); return a.includes("Todo el año") ? SEAS.slice() : SEAS.filter((x) => a.includes(x)); };
+/* «Evento / fiesta» pasó a llamarse «Evento»; las ocasiones que ya no existen se ignoran. */
+const toOccs = (v) => { const a = asArr(v).map((x) => (x === "Evento / fiesta" ? "Evento" : x)); return OCC.filter((x) => a.includes(x)); };
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600); }
 
 /* ---------------- almacenamiento (IndexedDB) ----------------
@@ -453,7 +455,7 @@ function closeSheet() { ui.sheet = null; $("#overlay").classList.remove("open");
 $("#overlay").addEventListener("click", (e) => { if (e.target.id === "overlay") closeSheet(); });
 function sheetHead(s, title, left, right) { const h = el("div", "sheethead"); h.append(left || el("span"), el("h2", "", title), right || el("span")); s.append(h); }
 function multiChips(list, sel, onToggle, dots) {
-  const c = el("div", "chips");
+  const c = el("div", "chips" + (list === OCC ? " onerow" : ""));
   list.forEach((v) => { const b = btn("chip" + (sel.includes(v) ? " on" : ""), null, () => onToggle(v)); if (dots) { const d = el("span", "dot"); d.style.background = COLORS[v]; b.append(d); } b.append(document.createTextNode(v)); c.append(b); });
   return c;
 }
@@ -861,7 +863,7 @@ async function restoreBackup(file) {
     if (!it || typeof it.id !== "string" || items.some((o) => o.id === it.id)) continue;
     const todo = !!it.todo && !CATS.includes(it.cat);
     const out = { id: it.id, name: String(it.name || ""), cat: CATS.includes(it.cat) ? it.cat : todo ? "" : CATS[0], color: COLORS[it.color] ? it.color : "",
-      seasons: toSeasons(it.seasons || it.season), occs: asArr(it.occs || it.occ).filter((x) => OCC.includes(x)),
+      seasons: toSeasons(it.seasons || it.season), occs: toOccs(it.occs || it.occ),
       desc: String(it.desc || ""), link: String(it.link || ""), arch: !!it.arch, photo: null, createdAt: it.createdAt || Date.now() - ni };
     out.sub = (SUBS[out.cat] || []).includes(it.sub) ? it.sub : ""; out.store = typeof it.store === "string" ? it.store.slice(0, 40) : "";
     if (todo) out.todo = true;
@@ -933,7 +935,7 @@ async function init() {
   try { await store.open(); await loadAll(); }
   catch (e) { $("#main").replaceChildren(el("div", "empty", "No se pudo abrir el almacenamiento de este navegador. Si estás en modo privado, ábrela en una pestaña normal.")); return; }
   // normaliza prendas antiguas
-  items.forEach((i) => { i.seasons = toSeasons(i.seasons); i.occs = asArr(i.occs).filter((x) => OCC.includes(x)); i.sub = i.sub || ""; i.store = i.store || ""; });
+  items.forEach((i) => { i.seasons = toSeasons(i.seasons); i.occs = toOccs(i.occs); i.sub = i.sub || ""; i.store = i.store || ""; });
   if (!meta.firstRun) { meta.firstRun = Date.now(); store.setMeta("firstRun", meta.firstRun); }
   try {
     if (navigator.storage && navigator.storage.persist) {
