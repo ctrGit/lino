@@ -24,6 +24,8 @@ const STORES = {
 };
 const SEAS = ["Verano", "Invierno", "Entretiempo"];
 const OCC = ["Diario", "Trabajo", "Deporte", "Evento / fiesta"];
+/* Sugerencias para la checklist de maleta: se añaden tocándolas. */
+const PACK_BASICS = ["DNI o pasaporte", "Billetes", "Cargador", "Neceser", "Ropa interior", "Calcetines", "Pijama", "Medicinas", "Gafas de sol", "Bolsa para ropa sucia"];
 const COLORS = { "Negro": "#1d1a18", "Blanco": "#fbfaf7", "Gris": "#9a9590", "Beige": "#d6c3a3", "Marrón": "#7a5230", "Azul marino": "#1f2a52", "Azul": "#3f6fb0", "Verde": "#4f6f52", "Rojo": "#b0322b", "Rosa": "#e3a2b3", "Amarillo": "#e8c14a", "Naranja": "#d9792b", "Morado": "#6f4a94", "Estampado": "linear-gradient(45deg,#c0392b,#e8c14a,#3f6fb0)" };
 const MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const DIA = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
@@ -33,6 +35,7 @@ const ITEM_PX = 720, LOOK_PX = 720, ORIG_PX = 1600, PHOTO_BG = "#f4efe8";
 const BACKUP_DAYS = 14;
 const HANGER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6a2 2 0 1 1 2 2v1.5L3.5 15.6a1 1 0 0 0 .6 1.9h15.8a1 1 0 0 0 .6-1.9L12 9.5"/></svg>';
 const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+const BAG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 8V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V8M9 8v12M15 8v12"/></svg>';
 const FILTER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>';
 
 /* ---------------- utilidades ---------------- */
@@ -111,6 +114,7 @@ async function deleteItem(id) {
   const it = items.find((o) => o.id === id); items = items.filter((o) => o.id !== id);
   await store.del("items", id);
   for (const k of Object.keys(days)) if (days[k].includes(id)) await saveDay(k, days[k].filter((x) => x !== id));
+  for (const k of Object.keys(packs())) if (packs()[k].list.some((x) => x.item === id)) await savePack(k, { ...packs()[k], list: packs()[k].list.filter((x) => x.item !== id) });
   if (it && it.photo) await removePhoto(it.photo);
   if (it && it.orig) await removePhoto(it.orig);
   touch();
@@ -122,6 +126,18 @@ async function deleteLook(id) {
   if (l && l.photo && !looks.some((o) => o.photo === l.photo)) await removePhoto(l.photo);
   touch();
 }
+
+/* Checklists de maleta, una por día: { "2026-12-27": { title, list: [{ id, t | item, ok }] } }.
+   "t" es texto libre e "item" el id de una prenda. Van en meta.packs, sin cambiar la versión de la base de datos. */
+const packs = () => meta.packs || {};
+async function savePack(k, p) {
+  const all = { ...packs() }; if (p && (p.list.length || p.title.trim())) all[k] = p; else delete all[k];
+  meta.packs = all; touch(); await store.setMeta("packs", all); await store.setMeta("lastChange", meta.lastChange);
+}
+const packLeft = (p) => p.list.filter((x) => !x.ok).length;
+const packCount = (p) => (p.list.length - packLeft(p)) + "/" + p.list.length;
+const packStatus = (p) => { const n = packLeft(p); return !p.list.length ? "Lista vacía" : !n ? "Todo listo" : n === 1 ? "Falta 1 cosa" : "Faltan " + n + " cosas"; };
+const nearDate = (k) => k === todayKey() ? "Hoy" : k === key(addDays(new Date(), 1)) ? "Mañana" : longDate(k);
 
 /* ---------------- fotos ----------------
    Se reducen y se guardan como JPEG. Antes de convertir se pinta un fondo
@@ -342,6 +358,17 @@ function todayCard() {
   }
   return c;
 }
+/* Acceso a la checklist de un día. */
+function packRow(k, label, back) {
+  const p = packs()[k], b = btn("packrow", null, () => openPack(k, back)); b.innerHTML = BAG;
+  const t = el("span", "t"); t.append(el("b", "", label), el("small", "mute", packStatus(p))); b.append(t);
+  if (p.list.length) b.append(el("span", "act", packCount(p)));
+  return b;
+}
+/* En la pantalla de inicio: las maletas de hoy y de los dos días siguientes, porque se preparan antes de salir. */
+function packSoon(m) {
+  for (let i = 0; i < 3; i++) { const k = key(addDays(new Date(), i)), p = packs()[k]; if (p) m.append(packRow(k, (p.title.trim() || "Maleta") + " · " + nearDate(k))); }
+}
 /* ---------------- DIARIO ----------------
    Un día en grande. Las flechas solo pasan por días con prendas o look. */
 function doneDays() { return [...new Set(Object.keys(days).concat(looks.map((l) => l.date)))].filter((k) => itemsOf(k).length || looksOf(k).length).sort(); }
@@ -359,6 +386,7 @@ function renderDiario(m) {
   nav.append(arrow("‹", "Día anterior con outfit", list[i - 1]), mid, arrow("›", "Día siguiente con outfit", list[i + 1])); m.append(nav);
   lk.forEach((l) => { const b = btn("lookbig", null, () => openLook(l)); b.append(bigPhoto(l.photo, "", "Look del " + longDate(k))); if (l.note) b.append(el("span", "small mute", l.note)); m.append(b); });
   if (mine.length) { const g = el("div", (lk.length || mine.length > 4 ? "grid3" : "grid") + " closet"); mine.forEach((it) => g.append(itemCard(it, () => openView(it)))); m.append(g); }
+  if (packs()[k]) m.append(packRow(k, packs()[k].title.trim() || "Maleta"));
   m.append(btn("btn wide", "Editar este día", () => { ui.day = k; openDay(k); }));
   const latest = list.filter((x) => x <= tk).pop();
   if (latest && k !== latest) foot.append(btn("btn", list.includes(tk) ? "Volver a hoy" : "Volver al último", () => { ui.day = null; render(); }));
@@ -389,7 +417,7 @@ function renderSemana(m) {
   banners(m);
   if (ui.cal === "diario") renderDiario(m);
   else if (ui.cal === "semana") {
-    m.append(todayCard());
+    m.append(todayCard()); packSoon(m);
     const mon = ui.week, isThis = key(mon) === key(monday(now));
     const nav = el("div", "weeknav");
     const prev = btn("icon-btn", "‹", () => { ui.week = addDays(ui.week, -7); render(); }); prev.setAttribute("aria-label", "Semana anterior");
@@ -405,7 +433,9 @@ function renderSemana(m) {
       lk.slice(0, 1).forEach((l) => what.append(photoBox(l.photo, "tiny")));
       its.slice(0, 5).forEach((it) => what.append(photoBox(it.photo, "tiny", it.color)));
       if (!has) what.append(el("span", "small mute", k < tk ? "Sin registrar" : "Sin planificar"));
-      r.append(w, what, el("span", "act", has ? (k < tk ? "Ver" : "Editar") : (k < tk ? "Añadir" : "Planificar")));
+      const act = el("span", "act", has ? (k < tk ? "Ver" : "Editar") : (k < tk ? "Añadir" : "Planificar"));
+      if (packs()[k]) { const g = el("span", "packtag"); g.innerHTML = BAG; g.append(el("span", "", packCount(packs()[k]))); act.append(g); }
+      r.append(w, what, act);
       r.onclick = () => openDay(k); c.append(r);
     }
     m.append(c);
@@ -426,8 +456,9 @@ function renderSemana(m) {
       const k = key(new Date(y, mo, d)), has = !!(itemsOf(k).length || looksOf(k).length);
       const b = btn("wd" + (k === tk ? " today" : "") + (has ? " has" : "") + (k < tk ? " past" : ""));
       b.style.minHeight = "52px"; b.append(el("b", "", d), el("i")); b.onclick = () => openDay(k); g.append(b);
+      if (packs()[k]) { b.classList.add("bag"); b.insertAdjacentHTML("beforeend", BAG); b.setAttribute("aria-label", d + ", con maleta"); }
     }
-    m.append(g, el("div", "small mute", "El punto indica que ese día tiene outfit o look. Toca un día para verlo."));
+    m.append(g, el("div", "small mute", "El punto indica que ese día tiene outfit o look, y la maleta, que tiene checklist. Toca un día para verlo."));
     const r = el("div", "row center");
     if (y !== now.getFullYear() || mo !== now.getMonth()) r.append(btn("btn", "Volver a hoy", () => { ui.month = new Date(); render(); }));
     r.append(dateJump()); m.append(r);
@@ -592,6 +623,17 @@ function openAdd() {
   });
 }
 
+/* Cuadrícula para marcar prendas; "sel" es el Set de ids elegidos y "st" la categoría { cat, sub }. */
+function pickGrid(s, st, sel) {
+  const list = items.filter((i) => (!i.arch || sel.has(i.id)) && inCat(i, st));
+  if (!list.length) s.append(el("div", "empty", items.length ? "No hay prendas en esta categoría." : "Primero añade prendas a tu armario."));
+  else {
+    const g = el("div", "grid3");
+    list.forEach((it) => { const b = btn("item" + (sel.has(it.id) ? " sel" : "")); b.append(photoBox(it.photo, "", it.color), el("small", "", itemLabel(it))); if (sel.has(it.id)) b.append(el("span", "check", "✓")); b.onclick = () => { sel.has(it.id) ? sel.delete(it.id) : sel.add(it.id); refreshSheet(); }; g.append(b); });
+    s.append(g);
+  }
+}
+
 /* --- día del calendario --- */
 function openDay(k) {
   let mode = "view", dst = { cat: "Todas", sub: "" }, sel = new Set((days[k] || []).filter((id) => items.some((i) => i.id === id)));
@@ -610,18 +652,14 @@ function openDay(k) {
       } else if (!lk.length) s.append(el("div", "mute", "Este día está vacío. ¿Qué te pones?"));
       const r = el("div", "row"); r.append(btn("btn pri wide", "+ Prendas", () => { mode = "pick"; ui.scroll.day = 0; refreshSheet(); }), btn("btn wide", "+ Look guardado", () => { mode = "looks"; refreshSheet(); })); s.append(r);
       s.append(btn("btn wide", "Subir foto del look de este día", () => openLook(null, k)));
+      if (packs()[k]) s.append(packRow(k, packs()[k].title.trim() || "Maleta", true));
+      else s.append(btn("btn wide", "+ Checklist de maleta", () => openPack(k, true)));
       if (mine.length) s.append(btn("btn del", "Quitar todas las prendas", async () => { sel.clear(); await persist(); refreshSheet(); }));
     } else if (mode === "pick") {
       sheetHead(s, "Elige prendas", el("span"), btn("btn link", "Hecho", async () => { await persist(); mode = "view"; refreshSheet(); }));
       s.append(el("div", "small mute", sel.size ? sel.size + (sel.size > 1 ? " prendas seleccionadas" : " prenda seleccionada") : "Toca las prendas que te pones este día."));
       catBars(s, dst, "day", refreshSheet);
-      const list = items.filter((i) => (!i.arch || sel.has(i.id)) && inCat(i, dst));
-      if (!list.length) s.append(el("div", "empty", items.length ? "No hay prendas en esta categoría." : "Primero añade prendas a tu armario."));
-      else {
-        const g = el("div", "grid3");
-        list.forEach((it) => { const b = btn("item" + (sel.has(it.id) ? " sel" : "")); b.append(photoBox(it.photo, "", it.color), el("small", "", itemLabel(it))); if (sel.has(it.id)) b.append(el("span", "check", "✓")); b.onclick = () => { sel.has(it.id) ? sel.delete(it.id) : sel.add(it.id); refreshSheet(); }; g.append(b); });
-        s.append(g);
-      }
+      pickGrid(s, dst, sel);
       s.append(btn("btn pri big wide", "Hecho", async () => { await persist(); mode = "view"; refreshSheet(); }));
     } else {
       sheetHead(s, "Elige un look", btn("btn text mute", "Atrás", () => { mode = "view"; refreshSheet(); }), el("span"));
@@ -637,6 +675,67 @@ function openDay(k) {
         s.append(g);
       }
     }
+  });
+}
+
+/* --- checklist de maleta de un día --- */
+function openPack(k, back) {
+  const p = packs()[k] ? { title: packs()[k].title, list: packs()[k].list.map((x) => ({ ...x })) } : { title: "", list: [] };
+  const dst = { cat: "Todas", sub: "" };
+  let picking = null, draft = "", confirm = false;
+  const persist = async () => { try { await savePack(k, { title: p.title, list: p.list.map((x) => ({ ...x })) }); } catch (e) { toast("No se pudo guardar. Comprueba el espacio del iPhone."); } };
+  const update = () => { persist(); render(); refreshSheet(); };
+  const has = (t) => p.list.some((x) => x.t && x.t.toLowerCase() === t.toLowerCase());
+  const add = (text) => {
+    const t = text.trim().replace(/\s+/g, " ").slice(0, 80); if (!t) return false;
+    if (has(t)) { toast("Ya está en la lista."); return false; }
+    p.list.push({ id: uid("c"), t, ok: false }); return true;
+  };
+  const line = (x) => {
+    const it = x.item && items.find((i) => i.id === x.item), r = el("div", "storerow packline" + (x.ok ? " ok" : "")), l = el("label"), c = el("input");
+    c.type = "checkbox"; c.checked = x.ok; c.onchange = () => { x.ok = c.checked; update(); };
+    l.append(c); if (it) l.append(photoBox(it.photo, "tiny", it.color)); l.append(el("span", "", it ? itemLabel(it) : x.t));
+    const q = btn("btn text small mute", "Quitar", () => { p.list = p.list.filter((y) => y !== x); update(); }); q.setAttribute("aria-label", "Quitar " + (it ? itemLabel(it) : x.t));
+    r.append(l, q); return r;
+  };
+  const group = (s, name, list) => { const g = el("div", "storelist"); g.append(el("div", "eyebrow", name)); list.forEach((x) => g.append(line(x))); s.append(g); };
+  openSheet((s) => {
+    if (picking) {
+      const done = () => {
+        p.list = p.list.filter((x) => !x.item || picking.has(x.item));
+        picking.forEach((id) => { if (!p.list.some((x) => x.item === id)) p.list.push({ id: uid("c"), item: id, ok: false }); });
+        picking = null; update();
+      };
+      sheetHead(s, "Prendas para la maleta", el("span"), btn("btn link", "Hecho", done));
+      s.append(el("div", "small mute", picking.size ? picking.size + (picking.size > 1 ? " prendas seleccionadas" : " prenda seleccionada") : "Toca las prendas que te llevas."));
+      catBars(s, dst, "pack", refreshSheet); pickGrid(s, dst, picking);
+      s.append(btn("btn pri big wide", "Hecho", done)); return;
+    }
+    sheetHead(s, "Maleta", back ? btn("btn text mute", "Atrás", () => openDay(k)) : el("span"), btn("btn link", "Cerrar", closeSheet));
+    const wd = DIA[parseKey(k).getDay()];
+    s.append(el("div", "small mute packday", wd[0].toUpperCase() + wd.slice(1) + ", " + longDate(k)));
+    const ti = el("input"); ti.value = p.title; ti.maxLength = 60; ti.placeholder = "Opcional: fin de semana en Lisboa"; ti.oninput = () => { p.title = ti.value; persist(); render(); };
+    const lt = el("label", "f", "Viaje"); lt.append(ti); s.append(lt);
+    if (p.list.length) {
+      const h = el("div", "col"), bar = el("div", "bar"), fill = el("div"); h.style.gap = "6px"; fill.style.width = ((p.list.length - packLeft(p)) / p.list.length) * 100 + "%"; bar.append(fill);
+      const sp = el("div", "spread"); sp.append(el("b", "", packStatus(p)), el("span", "small mute", packCount(p))); h.append(sp, bar); s.append(h);
+    }
+    const clothes = p.list.filter((x) => x.item), rest = p.list.filter((x) => !x.item);
+    if (clothes.length) group(s, "Prendas", clothes);
+    s.append(btn("btn wide", "+ Prendas del armario", () => { picking = new Set(clothes.map((x) => x.item)); ui.scroll.pack = 0; refreshSheet(); }));
+    if (rest.length) group(s, "Otras cosas", rest);
+    const r = el("div", "row newstore"), i = el("input"); i.id = "newPack"; i.value = draft; i.placeholder = "Añadir algo más"; i.maxLength = 80; i.enterKeyHint = "done"; i.setAttribute("aria-label", "Añadir algo más a la maleta");
+    // el foco vuelve enseguida al campo para escribir varias cosas seguidas sin que se cierre el teclado
+    const ok = () => { if (add(i.value)) { draft = ""; update(); } $("#newPack").focus(); };
+    i.oninput = () => { draft = i.value; }; i.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); ok(); } };
+    r.append(i, btn("btn pri", "Añadir", ok)); s.append(r);
+    const tips = PACK_BASICS.filter((t) => !has(t));
+    if (tips.length) { const c = el("div", "col"); c.style.gap = "6px"; c.append(el("span", "small mute", "Para no olvidar (toca para añadir)"), multiChips(tips, [], (t) => { add(t); update(); })); s.append(c); }
+    if (!packs()[k]) return;
+    if (!confirm) { s.append(btn("btn del", "Eliminar checklist", () => { confirm = true; refreshSheet(); })); return; }
+    const c = el("div", "confirm"), rr = el("div", "row"); c.append(el("span", "", "¿Eliminar esta checklist? Tus prendas no se borran del armario."));
+    rr.append(btn("btn wide", "No", () => { confirm = false; refreshSheet(); }), btn("btn danger wide", "Sí, eliminar", async () => { await savePack(k, null); render(); if (back) openDay(k); else closeSheet(); toast("Checklist eliminada"); }));
+    c.append(rr); s.append(c);
   });
 }
 
@@ -837,7 +936,7 @@ async function buildBackup() {
   const data = {
     v: 3, app: "mi-armario", exportedAt: new Date().toISOString(),
     items: items.map(({ orig, ...i }) => ({ ...i, img: i.photo ? map[i.photo] || "" : "" })),
-    stores: storePrefs(), days, looks: looks.map((l) => ({ ...l, img: l.photo ? map[l.photo] || "" : "" })),
+    stores: storePrefs(), packs: packs(), days, looks: looks.map((l) => ({ ...l, img: l.photo ? map[l.photo] || "" : "" })),
   };
   const name = "mi-armario-" + todayKey() + ".json";
   return new File([JSON.stringify(data)], name, { type: "application/json" });
@@ -880,6 +979,12 @@ async function restoreBackup(file) {
     const out = { id: l.id, date: l.date, note: String(l.note || ""), photo: uid("p"), createdAt: l.createdAt || Date.now() };
     await setPhoto(out.photo, b); await saveLook(out); nl++;
   }
+  for (const [k, p] of Object.entries(d.packs || {})) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || packs()[k] || !p || !Array.isArray(p.list)) continue;
+    const list = p.list.filter((x) => x && (x.item ? items.some((i) => i.id === x.item) : typeof x.t === "string" && x.t.trim()))
+      .map((x) => ({ id: uid("c"), ...(x.item ? { item: x.item } : { t: x.t.slice(0, 80) }), ok: !!x.ok }));
+    await savePack(k, { title: typeof p.title === "string" ? p.title.slice(0, 60) : "", list });
+  }
   items.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   render(); refreshSheet();
   toast("Copia restaurada: " + ni + " prendas y " + nl + " looks añadidos.");
@@ -908,7 +1013,7 @@ function renderAjustes(s) {
       }));
     }
     c.append(btn("btn wide", "Restaurar desde una copia", () => { const f = $("#fileBackup"); f.value = ""; f.onchange = async () => { if (f.files[0]) { toast("Restaurando…"); await restoreBackup(f.files[0]); } }; f.click(); }));
-    c.append(el("span", "small mute", "Al restaurar se añaden las prendas, días y looks que falten. No se borra nada."));
+    c.append(el("span", "small mute", "Al restaurar se añaden las prendas, días, looks y maletas que falten. No se borra nada."));
     s.append(c);
     const tn = allStores().length, hid = storePrefs().hidden.length, tc = el("div", "card");
     tc.append(el("h2", "", "Tiendas"), el("span", "small mute", (tn - hid) + " tiendas en tu lista" + (hid ? " · " + hid + (hid === 1 ? " oculta" : " ocultas") : "")), btn("btn wide", "Añadir u ocultar tiendas", openStores)); s.append(tc);
